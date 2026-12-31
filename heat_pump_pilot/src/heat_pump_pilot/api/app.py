@@ -307,6 +307,7 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
         p = plat()
         from ..db import session_scope
 
+        await p.refresh_mapping_choices()  # the choices only; the sensors in use do not change
         with session_scope(p.settings.database_url) as s:
             return p.mapping_view(s)
 

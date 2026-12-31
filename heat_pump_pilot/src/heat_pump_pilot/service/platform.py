@@ -1196,6 +1196,16 @@ class Platform:
                                     reason=("Allow control switched on" + (f" with unmet preconditions acknowledged: {', '.join(unmet)}" if unmet else "")) if enabled else "Allow control switched off"))
 
     # ------------------------------------------------------------------ sensor mapping overrides
+    async def refresh_mapping_choices(self) -> None:
+        """Update the dropdown's choices, never the sensors in use. Keeps the last list if Home Assistant cannot be read."""
+        refresh = getattr(self.telemetry, "refresh_choices", None)
+        if refresh is None:
+            return
+        try:
+            await refresh()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not refresh the list of sensors to choose from, showing the last one: %s", exc)
+
     def mapping_view(self, s) -> dict[str, Any]:
         overrides = repo.mapping_overrides(s, self.property_id)
         candidates = getattr(self.telemetry, "last_candidates", {}) or {}
@@ -1213,13 +1223,14 @@ class Platform:
         spec = SIGNAL_CATALOGUE[sig]
         if entity_id:
             states = getattr(self.telemetry, "last_states", {}) or {}
-            st = states.get(entity_id)
-            if st is None:
-                fresh = {x.entity_id: x for x in await self.telemetry.client.states()}
-                st = fresh.get(entity_id)
+            # the newest copy: the one from start-up may predate the sensor, or its unit
+            st = (getattr(self.telemetry, "choice_states", None) or {}).get(entity_id) or states.get(entity_id)
+            if st is None or (spec.unit_scale and not st.unit):
+                await self.refresh_mapping_choices()
+                st = (getattr(self.telemetry, "choice_states", None) or {}).get(entity_id) or st
                 if st is None:
                     raise ValueError(f"{entity_id} is not a Home Assistant entity")
-                states[entity_id] = st
+            states[entity_id] = st
             if spec.unit_scale and not st.unit:
                 # the factor chosen here is kept from now on, so it must not be guessed (issue #4)
                 raise ValueError(f"{entity_id} isn't reporting a unit right now (it may be unavailable), so Heat Pump Pilot "

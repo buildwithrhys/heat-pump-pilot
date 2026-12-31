@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Sensors you add to Home Assistant can be chosen without restarting the add-on.** The Change dropdown on System health was filled once, when the add-on started, so a sensor from an integration set up later was missing. The list is now updated whenever you open System health. Opening the page never changes which sensors are in use. A sensor that had no unit when the add-on started can now be chosen as soon as it reports one.
 - **The plan says when its savings are a rough estimate.** How well a house holds heat is learned separately from its heat loss, and a home held at a steady temperature may not show it. The plan then used a typical house without saying so. It now says so next to the saving, and Heat Pump Pilot does not move the space heating until it has been learned. The saving also names the hours it covers (up to 48) instead of always saying 24.
 - **Whole home import no longer shows £0.00 while smart meter readings are on their way.** The Overview says they have not arrived yet, Energy costs says how many days they cover, and the heat pump's share of the home's electricity compares the same hours for both.
 - The Download diagnostics button is now a large button at the bottom of System health.

@@ -164,6 +164,13 @@ class HATelemetryProvider:
         self._attach_hourly()
         return report
 
+    async def refresh_choices(self) -> None:
+        """Bring the mapping dropdown up to date with Home Assistant, so sensors added since the add-on started can
+        be chosen. Only the choices change: which sensors are in use stays as discovery and the person left it."""
+        states = await self.client.states_with_registry()
+        self.choice_states = {s.entity_id: s for s in states}
+        self.last_candidates = {sig.value: rows for sig, rows in manual_candidates(states).items()}
+
     _hourly_ids: set[str] = set()
 
     def _attach_hourly(self) -> None:
