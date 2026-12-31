@@ -4,8 +4,11 @@ Method, all from the home's own data:
 1. Radiator output: in hours when the heat pump runs on space heating, heat delivered equals
    what the radiators gave out. Radiator output follows the standard emitter law
    Q = K * (T_mean_water - T_room) ** 1.3, so K (how big the radiators effectively are) is
-   fitted as the median of Q / (T_mean - T_room) ** 1.3. T_mean is (flow + return) / 2 when
-   the return temperature is reported, else flow minus half an assumed 5 degC difference.
+   fitted as the median of Q / (T_mean - T_room) ** 1.3. T_mean is (flow + return) / 2.
+   Having a return temperature changes the result: with at least 12 heating hours of it, the
+   home's own median flow-return difference replaces the assumed 5 degC everywhere, including
+   step 3 and older hours from before the return sensor existed. Until then 5 degC is used
+   throughout, so the two are never mixed.
 2. Heat needed at an outdoor temperature comes from the learned heat loss:
    Q = UA * (T_set - T_out) - internal gains.
 3. Flow needed = T_set + (Q / K) ** (1 / 1.3) + half the flow-return difference, plus a 1 degC
@@ -30,7 +33,8 @@ from dataclasses import dataclass
 from typing import Any
 
 N_EMITTER = 1.3
-ASSUMED_DT = 5.0
+ASSUMED_DT = 5.0  # flow-return difference used only until the return temperature has been measured, see measured_gap
+MIN_RETURN_HOURS = 12
 MARGIN_C = 1.0
 CURVE_STEP = 0.05
 
@@ -71,6 +75,14 @@ def _wmedian(values: list[float], weights: list[float]) -> float:
     return pairs[-1][0]
 
 
+def measured_gap(running: list[HourRow]) -> tuple[float | None, int]:
+    """The home's own flow-return difference while heating, and the hours behind it. None until there are enough
+    hours, or when the return reads no cooler than the flow (which means one of the two sensors is not what it says)."""
+    gaps = [h.flow - h.ret for h in running if h.flow is not None and h.ret is not None]
+    gap = statistics.median(gaps) if len(gaps) >= MIN_RETURN_HOURS else None
+    return (gap if gap is not None and gap > 0 else None), len(gaps)
+
+
 def analyse_curve(hours: list[HourRow], ua_w_per_k: float, internal_gain_kw: float | None, current_curve: float | None,
                   min_flow_c: float | None = None, cutoff_c: float | None = None, margin_c: float = MARGIN_C) -> dict[str, Any]:
     gain = max(0.0, internal_gain_kw or 0.0)
@@ -81,16 +93,16 @@ def analyse_curve(hours: list[HourRow], ua_w_per_k: float, internal_gain_kw: flo
         return {"status": "waiting", "running_hours": len(running),
                 "reason": "Heat Pump Pilot checks the curve from hours when the heat pump is heating the house steadily. "
                           f"It needs about 12 such hours; so far it has {len(running)}. Expect a result after a day or two of heating."}
-    have_return = any(h.ret is not None for h in running)
+    gap, return_hours = measured_gap(running)
+    dt_half = (gap if gap is not None else ASSUMED_DT) / 2.0
 
     def tmean(h: HourRow) -> float:
-        return (h.flow + h.ret) / 2.0 if h.ret is not None else h.flow - ASSUMED_DT / 2.0
+        return (h.flow + h.ret) / 2.0 if gap is not None and h.ret is not None else h.flow - dt_half
 
     ratios = [h.heat_kwh / max(tmean(h) - h.t_in, 1.0) ** N_EMITTER for h in running]
     k = statistics.median(ratios)
     q1, q3 = (statistics.quantiles(ratios, n=4)[0], statistics.quantiles(ratios, n=4)[2]) if len(ratios) >= 4 else (k, k)
     spread = (q3 - q1) / k if k > 0 else 1.0
-    dt_half = ASSUMED_DT / 2.0
 
     def needed(t_out: float, t_set: float) -> float | None:
         q = ua_kw * (t_set - t_out) - gain
@@ -211,7 +223,9 @@ def analyse_curve(hours: list[HourRow], ua_w_per_k: float, internal_gain_kw: flo
         chart.append(row)
     return {"status": "ok", "direction": direction, "current_curve": current_curve, "suggested_curve": suggested, "saving_pct": saving_pct,
             "confidence": confidence, "notes": notes, "bands": rows, "settings": settings, "chart": chart,
-            "emitter": {"k_kw_per_k13": round(k, 4), "spread": round(spread, 2), "hours": len(running), "return_reported": have_return,
-                        "assumed_flow_return_difference_c": None if have_return else ASSUMED_DT, "margin_c": margin_c,
+            "emitter": {"k_kw_per_k13": round(k, 4), "spread": round(spread, 2), "hours": len(running), "return_reported": return_hours > 0,
+                        "return_hours": return_hours, "return_hours_needed": MIN_RETURN_HOURS,
+                        "measured_flow_return_difference_c": round(gap, 1) if gap is not None else None,
+                        "assumed_flow_return_difference_c": None if gap is not None else ASSUMED_DT, "margin_c": margin_c,
                         "output_at_50c_flow_kw": round(k * max(50.0 - dt_half - t_set_all, 1.0) ** N_EMITTER, 1)},
             "coverage": {"t_min": round(min(t_seen), 1), "t_max": round(max(t_seen), 1), "running_hours": len(running), "cold_end_checked": min(t_seen) < 3.0}}

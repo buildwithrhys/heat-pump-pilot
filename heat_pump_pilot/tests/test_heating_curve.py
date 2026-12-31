@@ -64,6 +64,48 @@ def test_minimum_flow_and_cutoff_suggestions():
     assert by["min_flow"]["suggested"] is not None and by["min_flow"]["suggested"] < 35
 
 
+def _with_gap(gap, ret_from=0, reads=None):
+    """The same house, but the water really comes back `gap` cooler; a return sensor exists from row `ret_from` on."""
+    rows = _hours()
+    for i, h in enumerate(rows):
+        h.flow = h.flow - 2.5 + gap / 2.0
+        h.ret = (h.flow - (gap if reads is None else reads)) if i >= ret_from else None
+    return rows
+
+
+def _needed(r):
+    return {x["t"]: x["needed"] for x in r["chart"] if "needed" in x}
+
+
+def test_measured_gap_replaces_the_assumed_5c_throughout():
+    r = analyse_curve(_with_gap(2.0), UA, GAIN, CURVE)
+    e = r["emitter"]
+    assert e["measured_flow_return_difference_c"] == 2.0 and e["assumed_flow_return_difference_c"] is None
+    assert abs(e["k_kw_per_k13"] - K) / K < 0.01
+    # the true answer for this house: radiator temperature + half of the real 2 degC gap + the 1 degC margin
+    for t, needed in _needed(r).items():
+        assert needed == pytest.approx(21.0 + ((UA / 1000 * (21.0 - t) - GAIN) / K) ** (1 / 1.3) + 1.0 + 1.0, abs=0.1)
+
+
+def test_hours_from_before_the_return_sensor_use_the_measured_gap():
+    n = len(_hours())
+    late = analyse_curve(_with_gap(2.0, ret_from=n - 40), UA, GAIN, CURVE)
+    full = analyse_curve(_with_gap(2.0), UA, GAIN, CURVE)
+    assert late["emitter"]["return_hours"] == 40
+    assert late["emitter"]["k_kw_per_k13"] == pytest.approx(full["emitter"]["k_kw_per_k13"], rel=0.01)
+    assert late["suggested_curve"] == full["suggested_curve"]
+
+
+@pytest.mark.parametrize("kw,hours", [({"ret_from": 10**6}, 0), ({"ret_from": 14 * 24 - 5}, 5), ({"reads": -1.0}, 14 * 24)])
+def test_5c_is_used_throughout_without_a_usable_return_temperature(kw, hours):
+    r = analyse_curve(_with_gap(2.0, **kw), UA, GAIN, CURVE)
+    none = analyse_curve(_with_gap(2.0, ret_from=10**6), UA, GAIN, CURVE)
+    e = r["emitter"]
+    assert e["assumed_flow_return_difference_c"] == 5.0 and e["measured_flow_return_difference_c"] is None
+    assert e["return_hours"] == hours and e["return_reported"] == (hours > 0)
+    assert _needed(r) == _needed(none) and r["suggested_curve"] == none["suggested_curve"]
+
+
 # ---------------------------------------------------------------- change and undo from the page
 
 

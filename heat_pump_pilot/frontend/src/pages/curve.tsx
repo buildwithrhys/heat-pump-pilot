@@ -8,6 +8,16 @@ const day = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: "numer
 const fmt = (key: string, v: number | null | undefined) => (v == null ? "–" : key === "heating_curve" ? v.toFixed(2) : `${v.toFixed(0)} °C`);
 const termFor: Record<string, string> = { heating_curve: "heating_curve", min_flow: "min_flow", cutoff: "outdoor_cutoff" };
 
+/** Says whether the water's temperature drop through the radiators is measured or assumed, because it changes the suggestion. */
+function returnNote(e: NonNullable<HeatingCurve["emitter"]>): string {
+  if (e.measured_flow_return_difference_c != null)
+    return `Your return temperature sensor shows the water coming back about ${e.measured_flow_return_difference_c.toFixed(1)} °C cooler than it went out. These figures use that instead of the usual assumption of 5 °C, so they may differ from what you saw before the sensor was added.`;
+  const assumed = `These figures assume the water comes back ${e.assumed_flow_return_difference_c ?? 5} °C cooler than it went out.`;
+  if (!e.return_reported) return `${assumed} If you add a return temperature sensor on System health, your own measured difference is used instead, which will change the suggestion.`;
+  if (e.return_hours < e.return_hours_needed) return `${assumed} Your return temperature sensor will replace that after about ${e.return_hours_needed} hours of heating (${e.return_hours} so far), which may change the suggestion.`;
+  return `${assumed} Your return temperature sensor does not read cooler than the flow temperature, so it is not used here. Check on System health that both are the right sensors.`;
+}
+
 type Pending = { setting: CurveSetting; value: number; undo?: boolean };
 
 /** The heating curve check: what the house needs against what the controller asks for, with a confirmed Change and an Undo. */
@@ -119,7 +129,7 @@ export function HeatingCurveCheck() {
         <div className="card">
           <h3>Your radiators<Term k="radiator_fit" /></h3>
           <div className="big">{num(c.emitter?.output_at_50c_flow_kw, 1, " kW")}</div>
-          <div className="sub" title={`Fitted emitter constant ${c.emitter?.k_kw_per_k13} kW/K^1.3 (spread ${c.emitter?.spread}) from ${c.emitter?.hours} hours.${c.emitter?.return_reported ? "" : ` Return temperature not reported, so a ${c.emitter?.assumed_flow_return_difference_c} °C flow-to-return difference is assumed.`}`}>
+          <div className="sub" title={`Fitted emitter constant ${c.emitter?.k_kw_per_k13} kW/K^1.3 (spread ${c.emitter?.spread}) from ${c.emitter?.hours} hours.`}>
             of heat with 50 °C water, measured from your own data
           </div>
         </div>
@@ -182,6 +192,7 @@ export function HeatingCurveCheck() {
           : "Home Assistant does not offer these settings as adjustable entities on your system, so change them in the myVAILLANT app."}
         {" "}Lower the curve one step at a time and give it a few days; if a room feels cold, put it back.<Term k="curve_margin" />
       </p>
+      {c.emitter && <p className="sources-line" style={{ marginTop: 8 }}>{returnNote(c.emitter)}</p>}
 
       {dialog}
     </>

@@ -457,7 +457,7 @@ export interface HeatingCurve {
   direction?: "lower" | "raise" | "keep"; current_curve?: number | null; suggested_curve?: number | null; saving_pct?: number; confidence?: number;
   notes?: string[]; bands?: CurveBand[]; settings?: CurveSetting[];
   chart?: { t: number; now?: number; suggested?: number; needed?: number }[];
-  emitter?: { k_kw_per_k13: number; spread: number; hours: number; return_reported: boolean; assumed_flow_return_difference_c: number | null; margin_c: number; output_at_50c_flow_kw: number };
+  emitter?: { k_kw_per_k13: number; spread: number; hours: number; return_reported: boolean; return_hours: number; return_hours_needed: number; measured_flow_return_difference_c: number | null; assumed_flow_return_difference_c: number | null; margin_c: number; output_at_50c_flow_kw: number };
   coverage?: { t_min: number; t_max: number; running_hours: number; cold_end_checked: boolean };
   writable: Record<string, CurveWritable>;
   last_change: Record<string, CurveChange | null>;
