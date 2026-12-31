@@ -998,7 +998,7 @@ class Platform:
         from ..model.curve import analyse_curve
 
         est = self.thermal_estimate(s, now=now)
-        latest = repo.latest_measurements(s, self.property_id)
+        latest = self._latest(s)
 
         def cur(sig: Signal) -> float | None:
             r = latest.get(sig.value)
@@ -1206,6 +1206,11 @@ class Platform:
         except Exception as exc:  # noqa: BLE001
             log.warning("could not refresh the list of sensors to choose from, showing the last one: %s", exc)
 
+    def _latest(self, s) -> dict[str, m.SensorMeasurement]:
+        """Newest reading per signal, from the sensor now in use where the person chose one."""
+        chosen = {k: r.source_ref for k, r in repo.mapping_overrides(s, self.property_id).items()} if hasattr(self.telemetry, "set_overrides") else {}
+        return repo.latest_measurements(s, self.property_id, chosen)
+
     def mapping_view(self, s) -> dict[str, Any]:
         overrides = repo.mapping_overrides(s, self.property_id)
         candidates = getattr(self.telemetry, "last_candidates", {}) or {}
@@ -1224,12 +1229,10 @@ class Platform:
         if entity_id:
             states = getattr(self.telemetry, "last_states", {}) or {}
             # the newest copy: the one from start-up may predate the sensor, or its unit
+            await self.refresh_mapping_choices()
             st = (getattr(self.telemetry, "choice_states", None) or {}).get(entity_id) or states.get(entity_id)
-            if st is None or (spec.unit_scale and not st.unit):
-                await self.refresh_mapping_choices()
-                st = (getattr(self.telemetry, "choice_states", None) or {}).get(entity_id) or st
-                if st is None:
-                    raise ValueError(f"{entity_id} is not a Home Assistant entity")
+            if st is None:
+                raise ValueError(f"{entity_id} is not a Home Assistant entity")
             states[entity_id] = st
             if spec.unit_scale and not st.unit:
                 # the factor chosen here is kept from now on, so it must not be guessed (issue #4)
@@ -1246,6 +1249,13 @@ class Platform:
         if not entity_id:
             # back to discovery for this signal: rerun discovery for an accurate report
             self.capability_report = await self.telemetry.discover()
+        else:
+            from ..integrations.homeassistant.providers import measurement_from_state
+
+            # keep its reading now, so the page shows the new sensor's value without waiting for the next poll
+            now = self.clock.now()
+            readings = [measurement_from_state(mp, st, now) for mp in self.telemetry.mapping if mp.signal == sig and not mp.hourly_id]
+            repo.upsert_measurements(s, self.property_id, [r for r in readings if r is not None])
         self._memo.clear()
         return self.mapping_view(s)
 
@@ -1395,7 +1405,7 @@ class Platform:
     async def _control_step(self, s):
         now = self.clock.now()
         plan = self.shadow_plan(s, now)
-        latest = repo.latest_measurements(s, self.property_id)
+        latest = self._latest(s)
         r = latest.get(Signal.INDOOR_TEMPERATURE.value)
         indoor = r.value if r else None
         age = (now - as_utc(r.ts)) if r else None
@@ -1448,7 +1458,7 @@ class Platform:
     def _shadow_plan(self, s, now: datetime) -> dict[str, Any]:
         start = now.replace(minute=0 if now.minute < 30 else 30, second=0, microsecond=0)
         slots = self._price_slots(s, start, start + timedelta(hours=49))
-        latest = repo.latest_measurements(s, self.property_id)
+        latest = self._latest(s)
 
         def value(sig: Signal) -> float | None:
             r = latest.get(sig.value)
@@ -1735,7 +1745,7 @@ class Platform:
     def overview(self) -> dict[str, Any]:
         now = self.clock.now()
         with session_scope(self.settings.database_url) as s:
-            latest = repo.latest_measurements(s, self.property_id)
+            latest = self._latest(s)
 
             mapped = {c.signal.value: c.source_ref for c in (self.capability_report.capabilities if self.capability_report else []) if c.status != "unavailable"}
 
@@ -2069,7 +2079,7 @@ class Platform:
     def system_health(self, provider_health: list[ProviderHealth]) -> dict[str, Any]:
         now = self.clock.now()
         with session_scope(self.settings.database_url) as s:
-            latest = repo.latest_measurements(s, self.property_id)
+            latest = self._latest(s)
             signals = []
             for cap in (self.capability_report.capabilities if self.capability_report else []):
                 r = latest.get(cap.signal.value) if cap.status != "unavailable" else None  # no leftovers from an earlier mapping

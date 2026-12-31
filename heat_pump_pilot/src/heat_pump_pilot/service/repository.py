@@ -166,7 +166,9 @@ def store_solar(session: Session, property_id: int, points: list[SolarPoint]) ->
     return n
 
 
-def latest_measurements(session: Session, property_id: int) -> dict[str, m.SensorMeasurement]:
+def latest_measurements(session: Session, property_id: int, chosen: dict[str, str] | None = None) -> dict[str, m.SensorMeasurement]:
+    """Newest reading per signal. For signals in *chosen* (signal to entity id) only that entity's readings count, so
+    a value from the sensor used before is never shown as the new one's."""
     sub = (
         select(m.SensorMeasurement.signal, func.max(m.SensorMeasurement.ts).label("ts"))
         .where(m.SensorMeasurement.property_id == property_id)
@@ -177,7 +179,20 @@ def latest_measurements(session: Session, property_id: int) -> dict[str, m.Senso
         select(m.SensorMeasurement).join(sub, (m.SensorMeasurement.signal == sub.c.signal) & (m.SensorMeasurement.ts == sub.c.ts))
         .where(m.SensorMeasurement.property_id == property_id)
     ).all()
-    return {r.signal: r for r in rows}
+    out = {r.signal: r for r in rows}
+    for signal, entity_id in (chosen or {}).items():
+        if signal in out and (out[signal].source_ref or "").split("#", 1)[0] != entity_id:
+            own = session.scalars(
+                select(m.SensorMeasurement)
+                .where(m.SensorMeasurement.property_id == property_id, m.SensorMeasurement.signal == signal,
+                       m.SensorMeasurement.source_ref.in_((entity_id, f"{entity_id}#hourly")))
+                .order_by(m.SensorMeasurement.ts.desc()).limit(1)
+            ).first()
+            if own is None:
+                del out[signal]
+            else:
+                out[signal] = own
+    return out
 
 
 def measurements_for(session: Session, property_id: int, signal: str, start: datetime, end: datetime) -> list[m.SensorMeasurement]:

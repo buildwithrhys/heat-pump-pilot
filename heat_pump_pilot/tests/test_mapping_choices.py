@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -93,3 +94,45 @@ def test_sensor_whose_unit_arrives_later_can_be_chosen(home):
     assert web.put("/api/mapping/hp_electrical_power", json={"entity_id": "sensor.odd_name"}).status_code == 200
     assert _in_use(p)["hp_electrical_power"] == ("sensor.odd_name", 0.001)
     assert web.put("/api/mapping/hp_electrical_power", json={"entity_id": "sensor.not_there"}).status_code == 400
+
+
+def _health_row(web, signal):
+    return next(x for x in web.get("/api/system").json()["signals"] if x["signal"] == signal)
+
+
+def _at(st, ts):
+    st.last_updated = ts
+    return st
+
+
+def test_a_saved_sensor_is_shown_at_once_with_its_own_reading(home):
+    p, ha, web = home
+    now = p.clock.now()
+    old, new = "sensor.home_circuit_0_current_flow_temperature", EBUS + "flow_temperature"
+    # the new sensor last changed before the old one, so "newest reading wins" would keep showing the old value
+    ha.now = [_at(_temp(old, "25", "mypyllant"), now), _at(_temp(new, "40.5"), now - timedelta(minutes=8))]
+    asyncio.run(p.poll_once())
+    assert (_health_row(web, "flow_temperature")["source"], _health_row(web, "flow_temperature")["last_value"]) == (old, 25)
+    assert web.put("/api/mapping/flow_temperature", json={"entity_id": new}).status_code == 200
+    row = _health_row(web, "flow_temperature")
+    assert (row["source"], row["last_value"]) == (new, 40.5) and row["notes"].startswith("chosen by you")
+    # and the choice survives a restart
+    p.telemetry.overrides = None
+    from heat_pump_pilot.service import repository as repo
+    from heat_pump_pilot.db import session_scope
+    with session_scope(p.settings.database_url) as s:
+        assert repo.mapping_overrides(s, p.property_id)["flow_temperature"].source_ref == new
+
+
+def test_no_value_is_shown_until_the_chosen_sensor_has_one(home):
+    p, ha, web = home
+    now = p.clock.now()
+    ha.now = [_at(_temp("sensor.home_circuit_0_current_flow_temperature", "25", "mypyllant"), now), _temp(EBUS + "flow_temperature", "unavailable")]
+    asyncio.run(p.poll_once())
+    web.put("/api/mapping/flow_temperature", json={"entity_id": EBUS + "flow_temperature"})
+    row = _health_row(web, "flow_temperature")
+    assert row["source"] == EBUS + "flow_temperature" and row["last_value"] is None
+    # back to automatic brings the first sensor and its reading back
+    web.put("/api/mapping/flow_temperature", json={"entity_id": ""})
+    row = _health_row(web, "flow_temperature")
+    assert row["source"] == "sensor.home_circuit_0_current_flow_temperature" and row["last_value"] == 25

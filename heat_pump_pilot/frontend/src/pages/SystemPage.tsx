@@ -42,15 +42,16 @@ function LearnedModels() {
   );
 }
 
-function MappingRow({ x, map, editable, onChange }: { x: SystemHealth["signals"][number]; map?: MappingSignal; editable: boolean; onChange: (m: MappingView) => void }) {
+function MappingRow({ x, map, editable, onChange }: { x: SystemHealth["signals"][number]; map?: MappingSignal; editable: boolean; onChange: (m: MappingView) => Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState<string>(x.source ?? "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
   const unmapped = x.status === "unavailable";
   const save = async (entity: string | null) => {
-    setBusy(true); setProblem(null);
-    try { onChange(await api.setMapping(x.signal, entity)); setEditing(false); }
+    setBusy(true); setProblem(null); setSaved(false);
+    try { await onChange(await api.setMapping(x.signal, entity)); setEditing(false); setSaved(true); }
     catch (e) { setProblem(String((e as Error).message)); }
     finally { setBusy(false); }
   };
@@ -67,7 +68,7 @@ function MappingRow({ x, map, editable, onChange }: { x: SystemHealth["signals"]
               {(map?.candidates ?? []).map(([eid, score, note]) => <option key={eid} value={eid}>{eid} · {score > 0 ? `${Math.round(score * 100)}% ${note}` : "right type of reading, name not recognised"}</option>)}
               {x.source && !(map?.candidates ?? []).some(([eid]) => eid === x.source) ? <option value={x.source}>{x.source}</option> : null}
             </select>
-            <button type="button" className="chip primary" style={{ height: 32 }} disabled={busy} onClick={() => save(choice || null)}>Use</button>
+            <button type="button" className="chip primary" style={{ height: 32 }} disabled={busy} onClick={() => save(choice || null)}>{busy ? "Saving…" : "Use"}</button>
             {map?.overridden && <button type="button" className="chip" style={{ height: 32 }} disabled={busy} onClick={() => save(null)}>Back to automatic</button>}
             <button type="button" className="chip" style={{ height: 32 }} onClick={() => setEditing(false)}>Cancel</button>
             {problem && <span className="err" style={{ fontSize: 12 }}>{problem}</span>}
@@ -77,7 +78,7 @@ function MappingRow({ x, map, editable, onChange }: { x: SystemHealth["signals"]
       <td className="num">{unmapped ? "" : (x.last_text ?? (x.last_value != null ? x.last_value.toFixed(2) : ""))}</td>
       <td className="num">{unmapped ? "" : (x.age_minutes ?? "")}</td>
       <td className="muted">{x.notes}</td>
-      <td>{editable && !editing && <button type="button" className="linkish" style={{ fontSize: 12 }} onClick={() => { setChoice(x.source ?? ""); setEditing(true); }}>Change</button>}</td>
+      <td style={{ whiteSpace: "nowrap" }}>{saved && !editing && <span className="tag measured" role="status" style={{ marginRight: 6 }}>saved</span>}{editable && !editing && <button type="button" className="linkish" style={{ fontSize: 12 }} onClick={() => { setChoice(x.source ?? ""); setProblem(null); setSaved(false); setEditing(true); }}>Change</button>}</td>
     </tr>
   );
 }
@@ -87,6 +88,15 @@ export default function SystemPage() {
   const [mapping, setMapping] = useState<MappingView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api.system().then(setS).catch((e) => setErr(String(e))); api.mapping().then(setMapping).catch(() => setMapping(null)); }, []);
+  /** After a sensor is saved, show it straight away. If the page's figures cannot be reloaded, at least show the right sensor. */
+  const mappingSaved = async (m: MappingView) => {
+    setMapping(m);
+    const fresh = await api.system().catch(() => null);
+    setS((old) => fresh ?? (old && { ...old, signals: old.signals.map((x) => {
+      const now = m.signals.find((r) => r.signal === x.signal);
+      return now && now.source !== x.source ? { ...x, source: now.source, status: now.status, notes: now.notes, last_value: null, last_text: null, age_minutes: null, stale: false } : x;
+    }) }));
+  };
   if (err) return <p className="err">{err}</p>;
   if (!s) return <p className="muted">Loading…</p>;
   const avail = s.signals.filter((x) => x.status === "available");
@@ -195,7 +205,7 @@ export default function SystemPage() {
         <div className="tablewrap"><table>
           <thead><tr><th>Signal<Term k="signals" /></th><th>Status</th><th>Data quality</th><th>Home Assistant entity</th><th className="num">Last value</th><th className="num">Age (minutes)</th><th>Notes</th><th></th></tr></thead>
           <tbody>{s.signals.map((x) => (
-            <MappingRow key={x.signal} x={x} map={mapping?.signals.find((m) => m.signal === x.signal)} editable={!!mapping?.editable} onChange={setMapping} />
+            <MappingRow key={x.signal} x={x} map={mapping?.signals.find((m) => m.signal === x.signal)} editable={!!mapping?.editable} onChange={mappingSaved} />
           ))}</tbody>
         </table></div>
       </div>
