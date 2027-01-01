@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.12.0
+
+- **It can now adjust your heating curve.** Raising the thermostat does little if the radiators are already as warm as the curve allows. Heat Pump Pilot now raises the curve a little when electricity is cheap and lowers it while the house runs on stored heat. **If you have already allowed control, this starts by itself** once it has learned how your radiators respond, about 12 hours of steady heating. To change only the thermostat, turn off "Adjust the heating curve" on the Settings tab. If you have not allowed control, nothing is changed.
+- **Limits.** Never more than 0.3 above your own curve, or half as much again, whichever is less, and never to water hotter than 45 °C. Your own curve is saved first and put back when a cheap spell ends, when a reading goes missing, when you change something yourself, when the add-on stops, and after a power cut once Heat Pump Pilot is running again.
+- **Working the heat pump harder is no longer treated as free.** Hotter water makes a heat pump less efficient. The plan now counts that, so on a flat tariff, or when a battery covers the day, it usually leaves your heating running steadily.
+- **Honest savings.** The saving is now worked out at the same average room temperature. Before, part of it came from letting the house run cooler. Expect a smaller figure than you saw before. The plan also never lets the house get more than half a degree cooler than it would be if left alone.
+- **Better plans for houses that hold heat well.** Small temperature changes were being rounded away, which hid useful savings.
+- **The heating curve check can use your history.** "Get my past energy from Vaillant" now also fetches the last two weeks hour by hour, so the curve can often be checked, and adjusted, straight away. If you used the button before, it is offered once more.
+- **The oil or gas comparison includes your heating, or says it cannot.** When Vaillant's own figures were slightly out, heating was quietly dropped and only hot water was compared, which made a boiler look far too cheap. Small differences now use the lower heat figure and are marked as a cautious estimate. Larger ones show a dash and the reason.
+- **It says how up to date the heat pump figures are,** and warns when Vaillant has stopped sending them.
+- **Agile Octopus is compared automatically,** along with the other tariffs, at the prices Octopus published for your region. It used to need a tick box that was easy to miss.
+- **Plainer wording** for the heat loss range and on the System health page.
+- **Your thermostat setting survives a power cut too.** If the power went while the target was raised or lowered, that could be mistaken for your own setting.
+
 ## 0.11.0
 
 - **Learn your house on day one (Vaillant).** Vaillant keeps a record of the heat your heat pump has delivered. Press "Get my past energy from Vaillant" on the Overview and Heat Pump Pilot works out your heat loss from the last 60 days instead of waiting for new ones. It needs the myVAILLANT integration, and room and outdoor temperatures in Home Assistant for those days. Vaillant limits how often it can be asked, so live readings may pause for up to an hour afterwards.

@@ -229,3 +229,57 @@ def analyse_curve(hours: list[HourRow], ua_w_per_k: float, internal_gain_kw: flo
                         "assumed_flow_return_difference_c": None if gap is not None else ASSUMED_DT, "margin_c": margin_c,
                         "output_at_50c_flow_kw": round(k * max(50.0 - dt_half - t_set_all, 1.0) ** N_EMITTER, 1)},
             "coverage": {"t_min": round(min(t_seen), 1), "t_max": round(max(t_seen), 1), "running_hours": len(running), "cold_end_checked": min(t_seen) < 3.0}}
+
+
+MAX_RADIATOR_SPREAD = 0.6  # hours disagreeing more than this do not describe the radiators well enough to act on
+
+
+@dataclass
+class Radiators:
+    """What the home's radiators give out at each heating curve setting, learned from its own hours."""
+    k: float  # kW per (mean water - room) ** 1.3
+    g: float  # flow temperature above the setpoint, per unit of curve and per degree the setpoint is above outdoors
+    dt_half: float
+    hours: int
+    spread: float
+    min_flow: float | None = None  # the controller sends no cooler water than this, whatever the curve
+
+    def flow_c(self, curve: float, t_out: float, t_set: float) -> float:
+        return max(t_set + self.g * curve * max(0.0, t_set - t_out), self.min_flow or 0.0)
+
+    def output_kw(self, curve: float, t_out: float, t_set: float, t_in):
+        import numpy as np
+
+        return self.k * np.maximum(self.flow_c(curve, t_out, t_set) - self.dt_half - t_in, 0.0) ** N_EMITTER
+
+    def efficiency_ratio(self, curve: float, base: float, t_out: float, t_set: float) -> float:
+        """Efficiency at ``curve`` as a share of the efficiency at ``base``: hotter water, less heat per unit."""
+        return _cop(self.flow_c(curve, t_out, t_set), t_out) / _cop(self.flow_c(base, t_out, t_set), t_out)
+
+
+def fit_radiators(hours: list[tuple[HourRow, float | None]], min_flow: float | None = None) -> dict[str, Any]:
+    """Radiator strength and how the controller turns a curve value into a water temperature. Every hour is used
+    with the curve in force at the time, so hours on a raised or lowered curve count as evidence like any other."""
+    running = [(h, c) for h, c in hours if h.t_out is not None and h.t_in is not None and h.dhw_kwh < 0.1 and h.heat_kwh >= 1.0 and h.flow is not None]
+    gap, _n = measured_gap([h for h, _ in running])
+    dt_half = (gap if gap is not None else ASSUMED_DT) / 2.0
+    ks = [h.heat_kwh / max(((h.flow + h.ret) / 2.0 if gap is not None and h.ret is not None else h.flow - dt_half) - h.t_in, 1.0) ** N_EMITTER
+          for h, _ in running]
+    gs = []
+    for h, c in running:
+        water = h.flow_set if h.flow_set is not None else h.flow
+        if min_flow is not None and water <= min_flow + 0.5:
+            continue  # the minimum set this, not the curve
+        if c and h.t_set is not None and h.t_set - h.t_out > 3.0:
+            gs.append((water - h.t_set) / (c * (h.t_set - h.t_out)))
+    n = min(len(ks), len(gs))
+    if len(ks) >= 24 and len(gs) < 12:
+        return {"status": "waiting", "hours": n, "reason": "in the weather so far something other than the curve has set your water temperature, usually the minimum flow temperature, so changing the curve would do nothing"}
+    if n < 12:
+        return {"status": "waiting", "hours": n, "reason": f"learning how your radiators respond: {n} of about 12 hours of steady heating so far"}
+    k, g = statistics.median(ks), statistics.median(gs)
+    q = statistics.quantiles(ks, n=4)
+    spread = (q[2] - q[0]) / k if k > 0 else 9.0
+    if spread > MAX_RADIATOR_SPREAD or not 0.3 <= g <= 5.0:
+        return {"status": "waiting", "hours": n, "reason": "the heating hours so far do not agree closely enough to say how your radiators respond"}
+    return {"status": "ok", "hours": n, "radiators": Radiators(k, g, dt_half, n, spread, min_flow)}

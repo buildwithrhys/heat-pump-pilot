@@ -74,6 +74,9 @@ class Platform:
     _manual_filled: tuple | None = None  # the typed prices whose past days have been filled
     _hourly_sync: tuple = (None, None)  # when the hourly statistics were last read, and for which sensors
 
+    live_rates_for: tuple[date, int] | None = None  # the day the published rates were fetched, and how far back
+    _slot_price: tuple[datetime, float] | None = None  # the half hour last planned from, and its price
+
     def _cached(self, key: tuple, compute):
         """Cache a derived result until the next poll changes the data. Keeps the
         dashboard tabs instant instead of re-fitting models on every request."""
@@ -271,28 +274,55 @@ class Platform:
         if not getattr(self.telemetry, "can_fetch_history", lambda: False)():
             return False
         extra = s.get(m.Property, self.property_id).extra or {}
+        if "vaillant_hours" not in extra and self._cached(("history_hours", self.clock.now().date()), lambda: self._radiator_model(s, self.clock.now()).get("hours", 0) < 12):
+            return True
         return "vaillant_days" not in extra and self._cached(("history_days",), lambda: len(self._daily_balance_days(s, self.clock.now()))) < 30
 
+    def needs_live_rates(self, days: int) -> bool:
+        got = self.live_rates_for
+        return not self.last_poll.get("live_rates") or got is None or got[0] != self.clock.now().date() or got[1] < days
+
+    HOURLY_CHUNKS = 5  # of 3 days each, the most Vaillant gives by the hour at once
+
     async def fetch_vaillant_history(self) -> None:
-        """Ask Vaillant, through the myVAILLANT integration, for the heat delivered on each of the last 60 days.
+        """Ask Vaillant, through the myVAILLANT integration, for the heat delivered on each of the last 60 days,
+        and in each hour of the last two weeks. The hours show how the radiators respond to the heating curve.
 
         Only when a person asks for it: Vaillant limits how often an account may ask, and running out pauses the
-        integration's live readings too. Used for the heat loss only; costs need to know the hour."""
+        integration's live readings too. Used for the heat loss and the heating curve only, never for costs."""
         self.history_fetch = {"state": "running", "message": "Asking Vaillant for your past energy. This takes a minute or two."}
         today = self.clock.now().astimezone(LONDON).date()
         try:
-            days = await self.telemetry.vaillant_days(today - timedelta(days=59), today)
-            if not days:
-                raise LookupError("Vaillant sent no heating figures for this heat pump.")
             with session_scope(self.settings.database_url) as s:
-                prop = s.get(m.Property, self.property_id)
-                prop.extra = {**(prop.extra or {}), "vaillant_days": days}
-            self._memo.clear()
-            self.history_fetch = {"state": "done", "message": f"Found {len(days)} days of heating."}
+                days = (s.get(m.Property, self.property_id).extra or {}).get("vaillant_days")
+            if not days:
+                days = await self.telemetry.vaillant_days(today - timedelta(days=59), today)
+                if not days:
+                    raise LookupError("Vaillant sent no heating figures for this heat pump.")
+                self._keep_history("vaillant_days", days)
+            hours: dict[str, list[float]] = {}
+            for i in range(self.HOURLY_CHUNKS):  # newest first, and whatever arrives before a refusal is kept
+                end = today - timedelta(days=3 * i)
+                try:
+                    hours.update(await self.telemetry.vaillant_hours(end - timedelta(days=3), end))
+                except Exception:
+                    if not hours:
+                        raise
+                    log.info("Vaillant stopped answering after %d of %d requests for hourly heat", i, self.HOURLY_CHUNKS)
+                    break
+            if hours:
+                self._keep_history("vaillant_hours", hours)
+            self.history_fetch = {"state": "done", "message": f"Found {len(days)} days of heating" + (f", {len({h[:10] for h in hours})} of them hour by hour." if hours else ".")}
             log.info("past heating energy fetched from Vaillant for %d days", len(days))
         except Exception as exc:  # noqa: BLE001
             log.warning("could not fetch past energy from Vaillant: %s", exc)
             self.history_fetch = {"state": "failed", "message": str(exc) if isinstance(exc, LookupError) else why_history_failed(str(exc))}
+
+    def _keep_history(self, key: str, value: dict[str, Any]) -> None:
+        with session_scope(self.settings.database_url) as s:
+            prop = s.get(m.Property, self.property_id)
+            prop.extra = {**(prop.extra or {}), key: value}
+        self._memo.clear()
 
     def _drop_mislabelled(self) -> int:
         """Forget energy filed under the wrong signal because an entity id no longer matches its reading."""
@@ -1111,6 +1141,11 @@ class Platform:
         t_out, t_in, t_set = means(Signal.OUTDOOR_TEMPERATURE), means(Signal.INDOOR_TEMPERATURE), means(Signal.INDOOR_SETPOINT)
         flow, flow_set, ret = means(Signal.FLOW_TEMPERATURE), means(Signal.FLOW_TEMPERATURE_SETPOINT), means(Signal.RETURN_TEMPERATURE)
         heat, dhw, elec = sums(Signal.HP_HEAT_HEATING_KWH), sums(Signal.HP_HEAT_DHW_KWH), sums(Signal.HP_ELEC_HEATING_KWH)
+        # Vaillant's own hours are complete, where the readings in Home Assistant often span several hours
+        for h, (space, water) in ((s.get(m.Property, self.property_id).extra or {}).get("vaillant_hours") or {}).items():
+            k = datetime.fromisoformat(h)
+            if start <= k < end:
+                heat[k], dhw[k] = space, water
         cycles, op = sums(Signal.HP_ON_OFF_CYCLES), sums(Signal.HP_OPERATION_HOURS)
         rows = []
         t = start.replace(minute=0, second=0, microsecond=0)
@@ -1166,6 +1201,8 @@ class Platform:
             return live if live is not None else cur(sig)
 
         current_curve = setting("heating_curve", Signal.HEATING_CURVE)
+        if self.controller is not None and "heating_curve" in ents:
+            current_curve = self.controller.own_curve(ents["heating_curve"]["entity_id"], current_curve, now)
         min_flow = setting("min_flow", Signal.MIN_FLOW_SETPOINT)
         cutoff = setting("cutoff", Signal.HEAT_DEMAND_LIMIT_OUTDOOR)
         base: dict[str, Any] = {"writable": {k: {kk: vv for kk, vv in v.items() if kk != "value"} for k, v in ents.items()},
@@ -1182,7 +1219,8 @@ class Platform:
         if changes:
             # hours run on the old settings would compare the new value against the old water temperatures
             start = max(c[0] for c in changes)
-        rows = [r for _t, r in self._hourly_rows(s, start, now)]
+        auto = self._auto_curve_periods(s, start, now)
+        rows = [r for t, r in self._hourly_rows(s, start, now) if not any(a < t + timedelta(hours=1) and b > t for a, b in auto)]
         res = analyse_curve(rows, est["heat_loss_w_per_k"], est.get("internal_gain_kw"), current_curve, min_flow, cutoff)
         res["lookback_days"] = days
         if changes:
@@ -1204,6 +1242,8 @@ class Platform:
             for a, b in zip(rows, rows[1:]):
                 if abs(b.value - a.value) > 0.01:
                     changes.append((as_utc(b.ts), key, label, a.value, b.value))
+        auto = self._auto_curve_periods(s, now - timedelta(days=45), now)
+        changes = [c for c in changes if c[1] != "heating_curve" or not any(a <= c[0] < b for a, b in auto)]
         by_entity = {v["entity_id"]: k for k, v in self.curve_entities().items()}
         for r in (s.query(m.ControlExecutionLog).filter(m.ControlExecutionLog.property_id == self.property_id, m.ControlExecutionLog.action == "number.set_value",
                                                         m.ControlExecutionLog.status == "executed", m.ControlExecutionLog.ts >= now - timedelta(days=45)).all()):
@@ -1211,6 +1251,64 @@ class Platform:
             if key and r.previous_value is not None and r.requested_value is not None:
                 changes.append((as_utc(r.ts), key, self.CURVE_SETTINGS[key][3], float(r.previous_value), float(r.requested_value)))
         return sorted(changes)
+
+    def _auto_curve_periods(self, s, start: datetime, now: datetime) -> list[tuple[datetime, datetime]]:
+        """When Heat Pump Pilot itself had the heating curve away from the home's own, with a margin for late readings."""
+        out, opened = [], None
+        for r in (s.query(m.ControlExecutionLog).filter(m.ControlExecutionLog.property_id == self.property_id, m.ControlExecutionLog.ts >= start - timedelta(days=2),
+                                                        m.ControlExecutionLog.action.in_(("curve.auto.set", "curve.auto.end")))
+                  .order_by(m.ControlExecutionLog.ts, m.ControlExecutionLog.id).all()):
+            if r.action == "curve.auto.set":
+                opened = opened or as_utc(r.ts)
+            elif opened:
+                # after a change by hand the new value is the person's, and must be seen as a change
+                out.append((opened - timedelta(minutes=5), as_utc(r.ts) + (timedelta(minutes=30) if r.status == "executed" else timedelta(0))))
+                opened = None
+        if opened:
+            out.append((opened - timedelta(minutes=5), now + timedelta(minutes=5)))
+        return out
+
+    def radiator_model(self, s, now: datetime) -> dict[str, Any]:
+        return self._cached(("radiators", now.replace(minute=now.minute - now.minute % 5, second=0, microsecond=0)), lambda: self._radiator_model(s, now))
+
+    def _radiator_model(self, s, now: datetime) -> dict[str, Any]:
+        """How much heat the radiators give at each curve setting, from up to 30 days of heating hours."""
+        from ..model.curve import fit_radiators
+
+        start = now - timedelta(days=30)
+        readings = [(as_utc(r.ts), r.value) for r in repo.measurements_for(s, self.property_id, Signal.HEATING_CURVE.value, start, now) if r.value is not None]
+        rows, i, curve = [], 0, readings[0][1] if readings else (self.curve_entities().get("heating_curve") or {}).get("value")
+        for t, row in self._hourly_rows(s, start, now):
+            first = curve
+            while i < len(readings) and readings[i][0] < t + timedelta(hours=1):
+                curve = readings[i][1]
+                i += 1
+            if first is not None and abs(curve - first) < 0.011:  # one curve for the whole hour
+                rows.append((row, curve))
+        latest = self._latest(s).get(Signal.MIN_FLOW_SETPOINT.value)
+        return fit_radiators(rows, latest.value if latest else None)
+
+    def _curve_for_plan(self, s, now: datetime) -> tuple[dict[str, Any] | None, Any, str | None]:
+        """(the curve setting and its limits, the radiator model, why not) for planning with the heating curve."""
+        from ..control.controller import curve_limits, curve_options
+
+        if not self.settings.control_curve:
+            return None, None, "changing the heating curve is switched off on the Settings tab"
+        if self.controller is None or not hasattr(self.controller.adapter, "set_number"):
+            return None, None, "this installation cannot change the heating curve"
+        ent = self.curve_entities().get("heating_curve")
+        if not ent or ent.get("value") is None:
+            return None, None, "no heating curve setting was found in Home Assistant"
+        if ent.get("ambiguous"):
+            return None, None, "there is more than one heating circuit, and it cannot tell which curve to use"
+        rad = self.radiator_model(s, now)
+        if rad["status"] != "ok":
+            return None, None, rad["reason"]
+        own = self.controller.own_curve(ent["entity_id"], ent["value"], now)
+        step = float(ent.get("step") or 0.05)
+        lo, hi = curve_limits(own, ent.get("min"), ent.get("max"))
+        return ({"entity_id": ent["entity_id"], "own": own, "min": ent.get("min"), "max": ent.get("max"), "step": step, "lowest": round(lo, 2), "highest": round(hi, 2),
+                 "options": curve_options(own, step, ent.get("min"), ent.get("max"))}, rad["radiators"], None)
 
     def _curve_before_after(self, s, now: datetime) -> dict[str, Any] | None:
         """After the last change to any of the three settings, compare efficiency (against what the
@@ -1268,10 +1366,13 @@ class Platform:
         current = await self.controller.adapter.current_state(ent["entity_id"])
         if current is None:
             current = ent.get("value")
+        if key == "heating_curve":
+            current = self.controller.own_curve(ent["entity_id"], current, self.clock.now())
         if current is not None and abs(value - current) > max_change + 1e-9:
             raise ValueError(f"{label} can change by at most {max_change:g} at a time; it is {current:g} now")
         await self.controller.adapter.set_number(ent["entity_id"], value)
         now = self.clock.now()
+        self._own_curve_set(s, key, ent["entity_id"], now)
         s.add(m.ControlExecutionLog(property_id=self.property_id, ts=now, action="number.set_value", target=ent["entity_id"],
                                     requested_value=str(value), previous_value=None if current is None else str(current), status="executed",
                                     reason=f"{label} changed from {current} to {value} on the heating curve check, at your request"))
@@ -1282,6 +1383,15 @@ class Platform:
         log.warning("%s set to %s on %s at the user's request (was %s)", label, value, ent["entity_id"], current)
         self._memo.clear()
         return self._heating_curve_check(s, 14, now)
+
+    def _own_curve_set(self, s, key: str, entity: str, now: datetime) -> None:
+        """A person set the curve on this page while Heat Pump Pilot had it away from their own: theirs stands."""
+        if key != "heating_curve":
+            return
+        if self.controller.curve:
+            s.add(m.ControlExecutionLog(property_id=self.property_id, ts=now, action="curve.auto.end", target=entity, status="released",
+                                        reason="you set the heating curve yourself"))
+        self.controller.forget_curve()
 
     async def undo_curve_setting(self, s, key: str) -> dict[str, Any]:
         if key not in self.CURVE_SETTINGS:
@@ -1296,6 +1406,7 @@ class Platform:
         prev = float(last["from"])
         await self.controller.adapter.set_number(ent["entity_id"], prev)
         now = self.clock.now()
+        self._own_curve_set(s, key, ent["entity_id"], now)
         s.add(m.ControlExecutionLog(property_id=self.property_id, ts=now, action="number.set_value", target=ent["entity_id"],
                                     requested_value=str(prev), previous_value=last["to"], status="executed", reason=f"Undo: {label} put back to {prev}"))
         repo.upsert_measurements(s, self.property_id, [Measurement(signal=sig, ts=now, value=prev, quality=Quality.SENSOR,
@@ -1465,6 +1576,7 @@ class Platform:
             except Exception as exc:  # noqa: BLE001
                 fetched[t.code] = {"error": str(exc)}
         self.last_poll["live_rates"] = fetched
+        self.live_rates_for = (now.date(), days)
         self._memo = {k: v for k, v in self._memo.items() if k[1:2] != ("tariffs",)}
         return {"status": "ok", "region": region, "fetched": fetched}
 
@@ -1660,7 +1772,9 @@ class Platform:
             plan["model"] = {"building": est["status"], "heat_pump": hp["status"]}
             return plan
         prop = s.get(m.Property, self.property_id)
-        setpoint = value(Signal.INDOOR_SETPOINT) or (prop.preferred_temp_c if prop else 21.0)
+        # while Heat Pump Pilot has moved the target, the reading is its own number, not the person's
+        own_target = self.controller.baseline_setpoint_c if self.controller is not None and self.controller.holding else None
+        setpoint = own_target or value(Signal.INDOOR_SETPOINT) or (prop.preferred_temp_c if prop else 21.0)
         tolerance = prop.comfort_tolerance_c if prop else 1.0
         fc_sorted = sorted(forecast)
 
@@ -1675,14 +1789,27 @@ class Platform:
         # what one more half hour of heating draws, for judging whether the battery or export could cover it
         extra_kw = min(5.0, max(0.3, (hp["capacity_kw"] or 4.5) / max(cop_model.cop_at(7.0), 1.0)))
         priced, via_predbat = self._predbat_prices(priced, now, extra_kw)
+        curve, radiators, no_curve = self._curve_for_plan(s, now)
+        # what is set now is kept for a near-equal plan, but never carried across a change of price
+        first, last = (priced[0].start, priced[0].rate_p_per_kwh), self._slot_price
+        same_price = last is not None and (last[0] == first[0] or abs(last[1] - first[1]) <= 0.5)
+        self._slot_price = first
         inp = MPCInputs(starts=[sp.start for sp in priced], rate_p=[sp.rate_p_per_kwh for sp in priced],
                         t_out=[t_out_at(sp.start) for sp in priced], ua_w_per_k=est["heat_loss_w_per_k"],
                         capacity_kwh_per_k=est["capacity_kwh_per_k"] or 5.0, storage_learned=bool(est["capacity_kwh_per_k"]), internal_gain_kw=est["internal_gain_kw"] or 0.0,
                         cop_fn=cop_model.cop_at, hp_capacity_kw=hp["capacity_kw"], t_in0=t_in0, setpoint_c=setpoint,
-                        tolerance_c=tolerance, dhw_tank_c=value(Signal.DHW_TANK_TEMPERATURE), dhw_setpoint_c=value(Signal.DHW_SETPOINT))
+                        tolerance_c=tolerance, dhw_tank_c=value(Signal.DHW_TANK_TEMPERATURE), dhw_setpoint_c=value(Signal.DHW_SETPOINT),
+                        offset_c=self.controller.offset_for("boost") if self.controller is not None else self.settings.control_max_offset_c,
+                        radiators=radiators, base_curve=curve["own"] if curve else None, curves=curve["options"] if curve else [],
+                        last_choice=self.controller.last_choice(curve["own"] if curve else None) if self.controller is not None and same_price else None,
+                        max_output_kw=max(hp["capacity_kw"], self.settings.heat_pump_rated_kw or 0.0))
         notes = [f"Building model confidence {est['confidence']:.0%} from {est['samples']} {'days' if est.get('model_type') == 'daily_balance' else 'half-hours'}; heat pump model {hp['status']} "
                  f"({hp['samples']} hours, confidence {hp['confidence']:.0%})."]
+        if no_curve:
+            notes.insert(0, f"Your heating curve is not being changed: {no_curve}.")
         plan = build_mpc_plan(inp, now, model_notes=notes)
+        plan["curve"] = curve
+        plan["curve_waiting"] = no_curve
         if via_predbat:
             by_start = {d["start"]: d for d in via_predbat}
             for p in plan.get("predicted", []):
@@ -1713,6 +1840,7 @@ class Platform:
         """Observed COP over the period (the headline), plus a COP-against-outdoor model
         per end use. Space heating and hot water are fitted separately."""
         start = now - timedelta(days=days)
+        auto = self._auto_curve_periods(s, start, now)
 
         def counter(sig: Signal):
             rows = repo.measurements_for(s, self.property_id, sig.value, start - timedelta(hours=3), now)
@@ -1738,7 +1866,10 @@ class Platform:
             t_out = [sum(t_h[h]) / len(t_h[h]) for h in hours]
             e_tot = sum(e_h[h] for h in hours)
             h_tot = sum(h_h[h] for h in hours)
-            model = fit_cop_model(t_out, [e_h[h] for h in hours], [h_h[h] for h in hours]) if hours else prior_cop_model()
+            # efficiency on the home's own curve: hours with the curve moved are left out once there are enough others
+            own = [h for h in hours if not any(a < h + timedelta(hours=1) and b > h for a, b in auto)]
+            fit = own if sum(1 for h in own if e_h[h] >= 0.3) >= 24 else hours
+            model = fit_cop_model([sum(t_h[h]) / len(t_h[h]) for h in fit], [e_h[h] for h in fit], [h_h[h] for h in fit]) if fit else prior_cop_model()
             running = [h for h in hours if e_h[h] >= 0.3]
             days_seen = len({h.astimezone(LONDON).date() for h in running})
             near7 = any(4.0 <= t <= 10.0 for t, h in zip(t_out, hours) if e_h[h] >= 0.3)
@@ -2082,11 +2213,16 @@ class Platform:
         def balance(elec_ints, heat_ints, env_ints, cost_pence: float) -> dict[str, Any]:
             e_d, h_d, v_d = per_day(elec_ints), per_day(heat_ints), per_day(env_ints) if env_ints is not None else None
             days = sorted(set(e_d) | set(h_d))
-            ok_days, flagged = [], []
+            ok_days, flagged, rough = [], [], []
             for d in days:
                 b = energy_balance(e_d.get(d, 0.0), h_d.get(d, 0.0), (v_d or {}).get(d, 0.0) if v_d is not None else None)
                 if b["status"] == "ok":
                     ok_days.append(d)
+                elif b["status"] == "inconsistent" and b["mismatch_pct"] <= ROUGH_MISMATCH_PCT and h_d.get(d, 0.0) > 0 and 1.0 <= min(h_d[d], e_d.get(d, 0.0) + v_d.get(d, 0.0)) / max(e_d.get(d, 0.0), 0.01) <= 7.0:
+                    # close, so the day is used, at the lower of the two heat figures
+                    h_d[d] = min(h_d[d], e_d.get(d, 0.0) + v_d.get(d, 0.0))
+                    ok_days.append(d)
+                    rough.append({"date": d.isoformat(), "mismatch_pct": b["mismatch_pct"]})
                 elif b["status"] in ("inconsistent", "implausible"):
                     flagged.append({"date": d.isoformat(), **{k: (round(v, 2) if isinstance(v, float) else v) for k, v in b.items() if k != "cop"}})
             e_ok = sum(e_d.get(d, 0.0) for d in ok_days)
@@ -2095,7 +2231,7 @@ class Platform:
             cost_ok = cost_pence * (e_ok / e_all) if e_all else 0.0
             cop = round(h_ok / e_ok, 2) if e_ok >= 0.2 and h_ok / e_ok >= 1.0 else None
             env_total = round(sum(v_d.values()), 3) if v_d is not None else None
-            return {"cop": cop, "days_ok": len(ok_days), "ok_days": ok_days, "days_flagged": flagged, "kwh_env": env_total,
+            return {"cop": cop, "days_ok": len(ok_days), "ok_days": ok_days, "days_flagged": flagged, "days_rough": rough, "heat_by_day": {d: h_d.get(d, 0.0) for d in ok_days}, "kwh_env": env_total,
                     "kwh_heat_ok": round(h_ok, 3), "kwh_electric_ok": round(e_ok, 3),
                     "pence_per_kwh_heat": round(cost_ok / h_ok, 2) if h_ok >= 0.5 else None,
                     "status": "ok" if not flagged else ("partial" if ok_days else "inconsistent")}
@@ -2109,10 +2245,13 @@ class Platform:
         on_oil = self.settings.comparison_fuel == "oil"
         # gas is priced day by day, because published prices change
         heat_by_day: dict[date, float] = {}
-        for ints, ok in ((heat_th, set(sh_bal["ok_days"])), (dhw_th, set(hw_bal["ok_days"]))):
-            for d, k in per_day(ints).items():
-                if d in ok:
-                    heat_by_day[d] = heat_by_day.get(d, 0.0) + k
+        for bal in (sh_bal, hw_bal):
+            for d, k in bal.pop("heat_by_day").items():
+                heat_by_day[d] = heat_by_day.get(d, 0.0) + k
+        # a comparison that silently leaves out most of the heating would flatter or insult the heat pump
+        left_out = (hk - sh_bal["kwh_electric_ok"]) + (dk - hw_bal["kwh_electric_ok"])
+        compare_ok = heat_for_gas > 0 and left_out <= 0.1 * (hk + dk)
+        read_to = max((as_utc(i.end) for i in [*heat_e, *dhw_e] if i.kwh > 0), default=None)
         oil_price = self.settings.oil_price_p_per_litre / OIL_KWH_PER_LITRE
         # every day compared pays the standing charge in full. The electricity one is paid either way, so it is on neither side.
         used_days = sorted(set(sh_bal["ok_days"]) | set(hw_bal["ok_days"])) if heat_for_gas > 0 else []
@@ -2133,6 +2272,7 @@ class Platform:
         coverage = {"days": len(all_days), "days_with_data": len(with_data), "heat_pump_days": len(hp_days), "first_day_with_data": with_data[0].isoformat() if with_data else None}
         return {
             "coverage": coverage,
+            "heat_pump_read_to": read_to.isoformat() if read_to else None,
             "period": {"start": start.isoformat(), "end": end.isoformat()},
             "tariff_code": tariff_code,
             "gas_equivalent": {"kwh_gas": round(gas_kwh, 3), "cost_pence": gas_cost, "price_p_per_kwh": round(fuel_price, 3),
@@ -2140,7 +2280,7 @@ class Platform:
                                "fuel": "oil" if on_oil else "gas", "litres": round(gas_kwh / OIL_KWH_PER_LITRE, 2) if on_oil else None,
                                "oil_price_p_per_litre": self.settings.oil_price_p_per_litre if on_oil else None,
                                "boiler_efficiency": eff, "saving_pence": round(gas_cost - cost_for_gas, 2),
-                               "days_used": gas_days, "unit_cost_pence": round(gas_unit_cost, 2),
+                               "days_used": gas_days, "complete": compare_ok, "rough": bool(sh_bal["days_rough"] or hw_bal["days_rough"]), "unit_cost_pence": round(gas_unit_cost, 2),
                                "standing_charge_p_per_day": round(gas_sc, 2) if gas_sc is not None else None, "standing_charge_included": bool(gas_sc), "standing_charge_pence": round(gas_sc_pence, 2),
                                "standing_charge_days": gas_days,
                                "note": (f"Modelled what-if: the same delivered heat from {'an oil' if on_oil else 'a gas'} boiler at the boiler efficiency in Settings, on days whose heat pump figures add up. "
@@ -2371,6 +2511,7 @@ def _ri(r: m.TariffRateInterval) -> RateInterval:
                         is_intelligent_adjusted=r.is_intelligent_adjusted, is_capped=r.is_capped, provenance=Provenance(r.provenance))
 
 
+ROUGH_MISMATCH_PCT = 20.0  # heat pump figures this close to adding up are used, cautiously
 OIL_KWH_PER_LITRE = 10.35  # kerosene (burning oil), gross calorific value
 
 

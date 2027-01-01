@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, num, pounds, type HeatLoss, type HeatPump, type MappingSignal, type MappingView, type SystemHealth } from "../api";
+import { MODE_LABEL, api, num, pounds, type HeatLoss, type HeatPump, type MappingSignal, type MappingView, type SystemHealth } from "../api";
 import { GLOSSARY, Term } from "../glossary";
 
 const QUALITY_LABEL: Record<string, [string, string]> = {
@@ -83,6 +83,13 @@ function MappingRow({ x, map, editable, onChange }: { x: SystemHealth["signals"]
   );
 }
 
+/** What control last did, without entity names or internal wording. */
+function controlLine(last?: { status: string; reason: string; target_c?: number | null } | null) {
+  if (!last) return "waiting for the first check";
+  if (last.reason.startsWith("target already") && last.target_c != null) return `your thermostat is at ${last.target_c} °C, which is what the plan wants`;
+  return last.reason.replace(/climate\.\S+/g, "your thermostat");
+}
+
 export default function SystemPage() {
   const [s, setS] = useState<SystemHealth | null>(null);
   const [mapping, setMapping] = useState<MappingView | null>(null);
@@ -103,8 +110,8 @@ export default function SystemPage() {
   return (
     <>
       <div className="grid">
-        <div className="card"><h3>Operating mode</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{s.operating_mode}</div><div className="sub">change it on the Settings tab</div></div>
-        <div className={`card ${s.control.holding ? "info" : ""}`}><h3>Control</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{!s.control.configured ? "Off" : s.control.holding ? `Holding ${s.control.commanded_c} °C` : "Armed"}</div><div className="sub">{s.control.configured ? `${s.control.entity} · ${s.control.last?.reason ?? "waiting for first cycle"}` : s.control.reason} · {s.record_counts.control_actions} log entries</div></div>
+        <div className="card"><h3>Operating mode</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{MODE_LABEL[s.operating_mode] ?? s.operating_mode}</div><div className="sub">change it on the Settings tab</div></div>
+        <div className={`card ${s.control.holding ? "info" : ""}`}><h3>Control</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{!s.control.configured ? "Off" : s.control.holding ? `Holding ${s.control.commanded_c} °C` : s.control.curve?.changed ? "Adjusting your heating curve" : "On, nothing to change"}</div><div className="sub" title={s.control.entity ?? ""}>{s.control.configured ? controlLine(s.control.last) : s.control.reason}{s.control.curve?.changed ? ` · heating curve at ${s.control.curve.now} for now, your own is ${s.control.curve.own}` : ""} · {s.record_counts.control_actions} log entries</div></div>
         <div className="card"><h3>Readings found<Term k="signals" /></h3><div className="big">{avail.length}<span className="muted" style={{ fontSize: 18, lineHeight: "24px" }}> of {s.signals.length}</span></div><div className="sub">{avail.filter((x) => x.stale).length} not updating</div></div>
         <div className="card"><h3>Readings stored</h3><div className="big">{s.record_counts.measurements.toLocaleString("en-GB")}</div><div className="sub">plus {s.record_counts.rate_intervals.toLocaleString("en-GB")} half-hour prices and {s.record_counts.dispatches} EV charging slots</div></div>
       </div>

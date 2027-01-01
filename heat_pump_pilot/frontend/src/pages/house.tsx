@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Term } from "../glossary";
 import { api, num, type HistoryFetch, type HeatLoss, type HeatPump, type EndUseEfficiency } from "../api";
 
 /** Small "i" with a browser tooltip, for units and terms. */
@@ -14,8 +15,6 @@ function Waiting({ title, reason, tip }: { title: string; reason?: string; tip: 
   );
 }
 
-const signed = (v: number) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`;
-
 export function YourHouse({ hl, hp }: { hl: HeatLoss; hp: HeatPump }) {
   const ok = hl.status === "ok" && hl.design_kw != null;
   return (
@@ -27,9 +26,9 @@ export function YourHouse({ hl, hp }: { hl: HeatLoss; hp: HeatPump }) {
           <h3>Heat loss<Info text={`${hl.heat_loss_w_per_k} watts per °C of inside/outside difference (range ${hl.ci_low_w_per_k} to ${hl.ci_high_w_per_k}). Design temperature ${hl.design_outdoor_c} °C for ${hl.design_region}; change it in Settings.`} /></h3>
           <div className="big">{num(hl.design_kw, 1, " kW")}</div>
           <div className="sub">
-            at {hl.design_outdoor_c} °C outside, {hl.design_indoor_c} °C inside · likely {num(hl.design_kw_low, 1)} to {num(hl.design_kw_high, 1)} kW
-            {hl.survey ? ` · survey said ${num(hl.survey.kw_at_design, 2, " kW")}${hl.survey_difference_pct != null ? ` (${signed(hl.survey_difference_pct)})` : ""}${hl.survey_disagrees ? ", worth a second look" : ""}` : ""}
-            {hl.rated_kw != null && hl.rated_margin_kw != null ? ` · your ${num(hl.rated_kw, 0, " kW")} heat pump ${hl.rated_margin_kw >= 0 ? `covers this with ${num(hl.rated_margin_kw, 1, " kW")} to spare` : `falls ${num(-hl.rated_margin_kw, 1, " kW")} short`}` : ""}
+            of heat needed to hold {hl.design_indoor_c} °C indoors when it is {hl.design_outdoor_c} °C outside. Best estimate so far: the true figure could be anywhere from {num(hl.design_kw_low, 1)} to {num(hl.design_kw_high, 1)} kW, and colder days narrow it down<Term k="heat_loss_range" />
+            {hl.survey ? ` · your survey said ${num(hl.survey.kw_at_design, 2, " kW")}${hl.survey_disagrees ? ", which is outside that range and worth a second look" : ", which fits"}` : ""}
+            {hl.rated_kw != null && hl.rated_margin_kw != null ? ` · your ${num(hl.rated_kw, 0, " kW")} heat pump ${hl.rated_margin_kw >= 0 ? hl.design_kw_high != null && hl.design_kw_high > hl.rated_kw ? `covers the best estimate, but not quite the top of that range` : `covers all of that range` : `falls ${num(-hl.rated_margin_kw, 1, " kW")} short`}` : ""}
           </div>
         </div>
       )}
@@ -90,7 +89,7 @@ export function PastEnergy({ offered, onDone }: { offered: boolean; onDone: () =
   return (
     <div className="card" style={{ marginTop: 16 }}>
       <h3>Learn your house sooner</h3>
-      <p className="sub" style={{ margin: "4px 0 12px" }}>Vaillant keeps a record of the heat your heat pump has delivered. Heat Pump Pilot can fetch the last 60 days and work out your heat loss from them, instead of waiting for new cold days. Vaillant limits how often it can be asked, so your live readings may pause for up to an hour afterwards.</p>
+      <p className="sub" style={{ margin: "4px 0 12px" }}>Vaillant keeps a record of the heat your heat pump has delivered. Heat Pump Pilot can fetch the last 60 days to work out your heat loss, and the last two weeks hour by hour to check your heating curve, instead of waiting for new cold days. Vaillant limits how often it can be asked, so your live readings may pause for up to an hour afterwards.</p>
       <div className="row" style={{ marginBottom: 0 }}>
         {f?.state !== "done" && <button type="button" className="chip primary" disabled={running} onClick={start}>{running ? "Fetching…" : f?.state === "failed" ? "Try again" : "Get my past energy from Vaillant"}</button>}
         {f && <span role="status" className={f.state === "failed" ? "err" : "muted"} style={{ fontSize: 13 }}>{f.message}</span>}

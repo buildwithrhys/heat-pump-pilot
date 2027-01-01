@@ -26,3 +26,9 @@ def pilot_states() -> list[HAState]:
 @pytest.fixture
 def tmp_db_url(tmp_path: Path) -> str:
     return f"sqlite:///{tmp_path / 'test.sqlite'}"
+
+
+@pytest.fixture(autouse=True)
+def _own_data_dir(tmp_path, monkeypatch):
+    """What control writes to disk for a power cut must not leak from one test into the next."""
+    monkeypatch.setenv("HEAT_PUMP_PILOT_DATA_DIR", str(tmp_path))

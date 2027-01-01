@@ -257,6 +257,30 @@ class HATelemetryProvider:
                             out[day] = round(out.get(day, 0.0) + float(b["value"]) / 1000.0, 3)
         return out
 
+    async def vaillant_hours(self, start: date, end: date) -> dict[str, list[float]]:
+        """[heat for heating, heat for hot water] in kWh for each hour (UTC), from Vaillant itself. At most 3 days at a time."""
+        uid = self._heating_device()
+        if uid is None:
+            return {}
+        r = await asyncio.wait_for(self.client.service_response("mypyllant", "export", {
+            "data": True, "resolution": "HOUR", "start": f"{start} 00:00:00", "end": f"{end} 00:00:00"}), 300)
+        devices = r.get("export") or []
+        same = lambda x: str(x or "-").lower().replace("-", "_") in uid  # noqa: E731
+        homes = {d["device"]["system_id"] for d in devices if same(d["device"].get("device_uuid"))}
+        out: dict[str, list[float]] = {}
+        for d in devices:
+            if d["device"]["system_id"] not in homes:
+                continue
+            for series in d["data"]:
+                use = {"HEATING": 0, "DOMESTIC_HOT_WATER": 1}.get(series.get("operation_mode"))
+                if use is None or series.get("energy_type") != "HEAT_GENERATED":
+                    continue
+                for b in series["data"]:
+                    if b.get("value") is not None:
+                        h = datetime.fromisoformat(b["start_date"]).astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0).isoformat()
+                        out.setdefault(h, [0.0, 0.0])[use] += float(b["value"]) / 1000.0
+        return {h: [round(x, 3) for x in v] for h, v in out.items()}
+
     def set_overrides(self, overrides: dict[str, dict[str, Any]], report: CapabilityReport | None = None) -> CapabilityReport | None:
         """Apply new overrides to the last report without a round trip to Home Assistant."""
         self.overrides = overrides

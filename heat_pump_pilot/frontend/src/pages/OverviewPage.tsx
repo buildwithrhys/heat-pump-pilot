@@ -28,6 +28,16 @@ function Tile({ title, reading, unit = "", dp = 1, sub, term }: { title: string;
   );
 }
 
+/** How far Vaillant's figures have got, said plainly when they are much later than usual. */
+function readTo(iso?: string | null) {
+  if (!iso) return " and arrive one to two hours late";
+  const at = new Date(iso);
+  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
+  return Date.now() - at.getTime() > 4 * 3_600_000
+    ? ` and have only reached ${time} so far today, so the heat pump figures below miss everything since`
+    : ` and cover today up to ${time}`;
+}
+
 function CostTile({ title, pence, kwh, cop, quality, complete }: { title: string; pence: number; kwh: number; cop?: number | null; quality: string; complete?: boolean }) {
   return (
     <div className="card">
@@ -70,7 +80,7 @@ export default function OverviewPage() {
 
       <div className="section">
         <h2>Today so far</h2>
-        <p className="sources-line">Heat pump energy figures are Vaillant's own estimates, not metered readings, and arrive one to two hours late<Term k="vaillant_estimate" />. Whole home import is metered<Term k="metered" />. <button type="button" className="linkish" onClick={() => goToTab("System health")}>Data quality by signal</button></p>
+        <p className="sources-line">Heat pump energy figures are Vaillant's own estimates, not metered readings,{readTo(t.heat_pump_read_to)}<Term k="vaillant_estimate" />. Whole home import is metered<Term k="metered" />. <button type="button" className="linkish" onClick={() => goToTab("System health")}>Data quality by signal</button></p>
         <div className="grid six">
           <CostTile title="Space heating" pence={t.space_heating.cost_pence} kwh={t.space_heating.kwh_electric} cop={t.space_heating.cop} quality={t.space_heating.quality} complete={t.space_heating.prices_complete} />
           <CostTile title="Hot water" pence={t.hot_water.cost_pence} kwh={t.hot_water.kwh_electric} cop={t.hot_water.cop} quality={t.hot_water.quality} complete={t.hot_water.prices_complete} />
@@ -85,13 +95,17 @@ export default function OverviewPage() {
           <div className="card">
             <h3>Cost of heat<Term k="useful_heat_cost" /></h3>
             <div className="big">{t.space_heating.pence_per_kwh_heat != null ? `${t.space_heating.pence_per_kwh_heat.toFixed(1)}p` : "–"}</div>
-            <div className="sub">per kWh of heat into the house today, space heating</div>
+            <div className="sub">{t.space_heating.pence_per_kwh_heat != null ? "per kWh of heat into the house today, space heating" : t.space_heating.kwh_electric < 0.2 ? "no heating yet today" : "not shown: Vaillant's own heat and electricity figures for today do not add up yet"}</div>
           </div>
+          {t.gas_equivalent.complete === false ? (
+            <div className="card"><h3>Same heat on {t.gas_equivalent.fuel ?? "gas"}<Term k="balance_check" /></h3><div className="big">–</div><div className="sub">{t.space_heating.kwh_electric + t.hot_water.kwh_electric < 0.2 ? "nothing to compare yet today" : "not compared today: Vaillant's own heat and electricity figures do not add up yet, and may be corrected tomorrow"}</div></div>
+          ) : (
           <div className={`card ${t.gas_equivalent.saving_pence >= 0 ? "info" : "warn"}`}>
             <h3>Same heat on {t.gas_equivalent.fuel ?? "gas"}<Term k="gas_comparison" /></h3>
             <div className="big">{pounds(t.gas_equivalent.cost_pence)}</div>
-            <div className="sub">{t.gas_equivalent.saving_pence >= 0 ? `heat pump ${pounds(t.gas_equivalent.saving_pence)} cheaper` : `heat pump ${pounds(-t.gas_equivalent.saving_pence)} dearer`} · modelled at {fuelPrice(t.gas_equivalent)}, {Math.round(t.gas_equivalent.boiler_efficiency * 100)}% boiler, {gasStandingLine(t.gas_equivalent)}</div>
+            <div className="sub">{t.gas_equivalent.saving_pence >= 0 ? `heat pump ${pounds(t.gas_equivalent.saving_pence)} cheaper` : `heat pump ${pounds(-t.gas_equivalent.saving_pence)} dearer`} {t.gas_equivalent.rough ? " (cautious estimate)" : ""} · modelled at {fuelPrice(t.gas_equivalent)}, {Math.round(t.gas_equivalent.boiler_efficiency * 100)}% boiler, {gasStandingLine(t.gas_equivalent)}</div>
           </div>
+          )}
         </div>
         {!t.reconciliation.reconciled && <p className="err" style={{ fontSize: 13 }}>Category totals do not reconcile (worst {t.reconciliation.worst_difference_kwh} kWh).</p>}
       </div>

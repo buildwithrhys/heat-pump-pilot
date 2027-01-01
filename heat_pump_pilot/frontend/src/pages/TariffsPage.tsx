@@ -6,12 +6,11 @@ export default function TariffsPage() {
   const [days, setDays] = useState(30);
   const [ev, setEv] = useState(0);
   const [battery, setBattery] = useState(0);
-  const [live, setLive] = useState(false);
   const [t, setT] = useState<TariffComparison | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { setT(null); api.tariffs(days, ev, battery, live).then(setT).catch((e) => setErr(String(e))); }, [days, ev, battery, live]);
+  useEffect(() => { setT(null); api.tariffs(days, ev, battery, true).then(setT).catch((e) => setErr(String(e))); }, [days, ev, battery]);
   if (err) return <p className="err">{err}</p>;
-  if (!t) return <p className="muted">Loading…</p>;
+  if (!t) return <p className="muted">Fetching the prices Octopus published for your region…</p>;
   if (t.status === "implausible") return <div className="note urgent">{t.reason}</div>;
   if (t.status !== "ok") return <p className="muted">{t.reason}</p>;
   const ranked = t.results.filter((r) => r.replayable);
@@ -24,7 +23,6 @@ export default function TariffsPage() {
         </select></label>
         <label>EV charging <input type="number" min={0} max={60} step={1} value={ev} onChange={(e) => setEv(Number(e.target.value) || 0)} style={{ width: 70, height: 38, borderRadius: 10, border: "1px solid var(--field-edge)", background: "var(--field)", color: "inherit", padding: "0 8px", font: "inherit" }} /> kWh a day<Term text="What-if: adds this much charging in each day's cheapest slots on every tariff, where an EV would be scheduled to charge." /></label>
         <label>Battery <input type="number" min={0} max={40} step={1} value={battery} onChange={(e) => setBattery(Number(e.target.value) || 0)} style={{ width: 70, height: 38, borderRadius: 10, border: "1px solid var(--field-edge)", background: "var(--field)", color: "inherit", padding: "0 8px", font: "inherit" }} /> kWh a day shifted<Term text="What-if: moves this much of each day's use from the dearest slots to the cheapest ones, as a home battery would." /></label>
-        <label style={{ display: "flex", alignItems: "center", gap: 6 }}><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> Use published rates for my region<Term text="Fetches each tariff's current unit rates for your region from Octopus (no account needed) and makes Agile replayable. Takes a few seconds the first time." /></label>
         <span className="muted">{num(t.kwh, 0, " kWh")} of {t.source === "whole_home_import" ? "whole-home import" : "heat pump electricity only"} · rates {Object.keys(t.live_rates ?? {}).length ? "published for your region" : t.rates_as_of}{t.region ? ` · your region ${t.region}${t.region_name ? ` (${t.region_name})` : ""}` : ""}</span>
       </div>
       {t.annual?.status === "ok" ? (
@@ -87,7 +85,7 @@ export default function TariffsPage() {
                       <td className="num">{r.cheap_share != null ? `${Math.round(r.cheap_share * 100)}%` : "–"}</td>
                     </>
                   ) : (
-                    <td colSpan={5} className="muted">Needs Octopus API data, coming in a later release</td>
+                    <td colSpan={5} className="muted">Octopus's published prices could not be fetched just now. Open this page again later.</td>
                   )}
                   <td className="muted" style={{ fontSize: 13 }}>{r.requires && r.requires.length > 0 ? `Needs ${r.requires.join(", ").replace("_", " ")}. ` : ""}{r.note}{r.rates_source === "octopus_api" ? <span className="tag measured">published rates</span> : null}</td>
                 </tr>

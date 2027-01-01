@@ -68,13 +68,13 @@ def export(first: date, kwh, system="home-1", uuid=UUID):
 
 class Client:
     def __init__(self, answer):
-        self.answer, self.calls = answer, []
+        self.answer, self.calls, self.hourly = answer, [], []
 
     async def service_response(self, domain, service, data):
         self.calls.append((domain, service, data))
         if isinstance(self.answer, Exception):
             raise self.answer
-        return {"export": self.answer}
+        return {"export": self.hourly if data["resolution"] == "HOUR" else self.answer}
 
 
 def provider(answer):
@@ -120,6 +120,7 @@ def test_past_energy_answers_heat_loss_and_storage_at_once(platform):
         assert p.thermal_estimate(s, now=NOW)["status"] == "waiting" and p.history_offer(s)
     asyncio.run(p.fetch_vaillant_history())
     assert p.history_fetch == {"state": "done", "message": "Found 45 days of heating."}
+    p._keep_history("vaillant_hours", {"2026-12-31T00:00:00+00:00": [2.0, 0.0]})
     with session_scope(p.settings.database_url) as s:
         est = p.thermal_estimate(s, now=NOW)
         assert est["status"] == "ok" and est["heat_loss_w_per_k"] == pytest.approx(190, rel=0.15)
@@ -135,3 +136,45 @@ def test_a_failed_fetch_says_what_to_do_and_can_be_repeated(platform):
     with session_scope(p.settings.database_url) as s:
         assert p.history_offer(s)
     assert "HACS" in why_history_failed("HA ws error: {'code': 'not_found'}") and "outages" in why_history_failed("timeout")
+
+
+def hourly(first, n, space=2.0, water=0.0):
+    b = lambda v: [{"start_date": f"{(first + timedelta(hours=i)).isoformat()}", "value": v * 1000} for i in range(n)]  # noqa: E731
+    return [{"device": {"system_id": "home-1", "device_uuid": UUID}, "data": [
+        {"operation_mode": "HEATING", "energy_type": "HEAT_GENERATED", "data": b(space)},
+        {"operation_mode": "DOMESTIC_HOT_WATER", "energy_type": "HEAT_GENERATED", "data": b(water)}]}]
+
+
+def test_hourly_history_lets_the_heating_curve_be_checked_at_once(platform):
+    p = platform
+    start = NOW.replace(hour=0) - timedelta(days=3)
+    with session_scope(p.settings.database_url) as s:
+        for sig, v in ((Signal.FLOW_TEMPERATURE, 36.0), (Signal.FLOW_TEMPERATURE_SETPOINT, 36.0), (Signal.INDOOR_SETPOINT, 22.0), (Signal.HEATING_CURVE, 0.4)):
+            repo.upsert_measurements(s, p.property_id, [Measurement(signal=sig, ts=start + timedelta(hours=i), value=v, quality=Quality.SENSOR, provenance=Provenance.HOME_ASSISTANT, source_ref="x") for i in range(72)])
+        assert p._radiator_model(s, NOW)["status"] == "waiting"
+    p.telemetry.client.hourly = hourly(start, 72)
+    asyncio.run(p.fetch_vaillant_history())
+    hours = [c for c in p.telemetry.client.calls if c[2]["resolution"] == "HOUR"]
+    assert len(hours) == p.HOURLY_CHUNKS and "hour by hour" in p.history_fetch["message"]
+    with session_scope(p.settings.database_url) as s:
+        rows = [r for _t, r in p._hourly_rows(s, start, start + timedelta(hours=72))]
+        assert all(r.heat_kwh == 2.0 and r.dhw_kwh == 0.0 for r in rows)
+        assert p._radiator_model(s, NOW)["hours"] >= 12
+
+
+def test_a_refusal_part_way_keeps_what_arrived_and_the_days_are_not_asked_for_twice(platform):
+    p, asked = platform, []
+    real = p.telemetry.vaillant_hours
+
+    async def twice(a, b):
+        asked.append(a)
+        if len(asked) > 2:
+            raise RuntimeError("403 Out of call volume quota. Quota will be replenished in 00:31:44.")
+        return await real(a, b)
+
+    p.telemetry.vaillant_hours = twice
+    p.telemetry.client.hourly = hourly(NOW - timedelta(days=2), 24)
+    asyncio.run(p.fetch_vaillant_history())
+    assert p.history_fetch["state"] == "done" and len(asked) == 3
+    asyncio.run(p.fetch_vaillant_history())
+    assert sum(c[2]["resolution"] == "DAY" for c in p.telemetry.client.calls) == 1

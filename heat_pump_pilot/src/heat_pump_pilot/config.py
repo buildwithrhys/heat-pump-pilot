@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     control_enabled: bool = False
     control_climate_entity: str | None = None  # e.g. climate.house_zone_1_circuit_0_climate
     control_max_offset_c: float = 1.0  # how far the setpoint may be moved either way
+    control_curve: bool = True  # while controlling, also raise and lower the heating curve within limits
     control_override_hours: float = 4.0  # back off this long after a manual change
     control_dhw_entity: str | None = None  # water_heater.* entity for hot water scheduling
     control_dhw_boost_c: float = 5.0  # how far the cylinder target is raised during a planned reheat

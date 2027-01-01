@@ -95,7 +95,11 @@ export default function CostsPage() {
         ) : (
           <div className="card"><h3>Whole home import</h3><div className="big">{pounds(s.whole_home_import.cost_pence)}</div><div className="sub">{num(s.whole_home_import.kwh, 1, " kWh")} metered{s.whole_home_import.days_with_data != null && s.whole_home_import.days_with_data < days ? ` on ${s.whole_home_import.days_with_data} of ${days} days${s.whole_home_import.last_day_with_data ? `, latest ${ukDate(s.whole_home_import.last_day_with_data)}` : ""}` : ""} · plus {s.standing_charge?.label ?? "Standing charge (fixed, per day)"}<Term k="standing_charge" />: {s.standing_charge?.p_per_day != null ? `${s.standing_charge.p_per_day.toFixed(2)}p${s.standing_charge.days > 1 ? ` × ${s.standing_charge.days} days = ${pounds(s.standing_charge.pence)}` : ""}` : pounds(s.standing_charge_pence)}</div></div>
         )}
-        <div className={`card ${s.gas_equivalent.saving_pence >= 0 ? "info" : "warn"}`}><h3>Same heat on {s.gas_equivalent.fuel ?? "gas"}<Term k="gas_comparison" /></h3><div className="big">{pounds(s.gas_equivalent.cost_pence)}</div><div className="sub">{s.gas_equivalent.saving_pence >= 0 ? `heat pump ${pounds(s.gas_equivalent.saving_pence)} cheaper` : `heat pump ${pounds(-s.gas_equivalent.saving_pence)} dearer`} · {fuelUsed(s.gas_equivalent)} at {fuelPrice(s.gas_equivalent)}, {Math.round(s.gas_equivalent.boiler_efficiency * 100)}% boiler, {gasStandingLine(s.gas_equivalent)}</div></div>
+        {s.gas_equivalent.complete === false ? (
+          <div className="card"><h3>Same heat on {s.gas_equivalent.fuel ?? "gas"}<Term k="balance_check" /></h3><div className="big">–</div><div className="sub">not compared: too much of the heating is on days whose heat pump figures do not add up</div></div>
+        ) : (
+          <div className={`card ${s.gas_equivalent.saving_pence >= 0 ? "info" : "warn"}`}><h3>Same heat on {s.gas_equivalent.fuel ?? "gas"}<Term k="gas_comparison" /></h3><div className="big">{pounds(s.gas_equivalent.cost_pence)}</div><div className="sub">{s.gas_equivalent.saving_pence >= 0 ? `heat pump ${pounds(s.gas_equivalent.saving_pence)} cheaper` : `heat pump ${pounds(-s.gas_equivalent.saving_pence)} dearer`}{s.gas_equivalent.rough ? " (cautious estimate)" : ""} · {fuelUsed(s.gas_equivalent)} at {fuelPrice(s.gas_equivalent)}, {Math.round(s.gas_equivalent.boiler_efficiency * 100)}% boiler, {gasStandingLine(s.gas_equivalent)}</div></div>
+        )}
       </div>
 
       <TrialSection />

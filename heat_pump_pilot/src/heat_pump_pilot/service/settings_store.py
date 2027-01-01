@@ -22,15 +22,15 @@ log = logging.getLogger("heat_pump_pilot.settings")
 MODE_LINES = {
     "monitor": "Records and prices your energy use, learns your house, changes nothing.",
     "shadow": "As Monitor, plus saves every 24-hour plan so its advice can be scored against what happened.",
-    "balanced": "Acts on the plan, moving your setpoint by up to the maximum offset.",
+    "balanced": "Acts on the plan, moving your setpoint by up to the maximum offset, and your heating curve if allowed.",
     "max_savings": "Acts on the plan, moving your setpoint by up to 1.5 times the offset, capped at 2 °C.",
 }
 
 FIELDS: dict[str, dict[str, Any]] = {
     "control_enabled": {"type": "bool", "default": False, "group": "control", "label": "Allow control",
-                        "help": "Lets Heat Pump Pilot move your room setpoint when the operating mode is Balanced or Max savings. Off takes effect on the next cycle."},
+                        "help": "Lets Heat Pump Pilot move your room setpoint and heating curve when the operating mode is Balanced or Max savings. Off takes effect on the next cycle."},
     "control_climate_entity": {"type": "entity", "default": None, "optional": True, "group": "control", "label": "Climate entity",
-                               "help": "The heating zone Heat Pump Pilot may adjust. The only entity it ever writes to."},
+                               "help": "The heating zone Heat Pump Pilot may adjust. Apart from this it writes only to your heating curve and hot water, if allowed below."},
     "operating_mode": {"type": "enum", "default": "monitor", "choices": ["monitor", "shadow", "balanced", "max_savings"],
                        "labels": {"monitor": "Monitor", "shadow": "Shadow", "balanced": "Balanced", "max_savings": "Max savings"},
                        "lines": MODE_LINES, "group": "control", "label": "Operating mode",
@@ -58,6 +58,9 @@ FIELDS: dict[str, dict[str, Any]] = {
                             "label": "Gas unit price", "help": "The unit rate on your gas bill, including VAT. Used for every day compared."},
     "boiler_efficiency": {"type": "number", "default": 0.85, "min": 0.5, "max": 1.0, "step": 0.01, "unit": "%", "percent": True, "group": "comparisons",
                           "label": "Boiler efficiency", "help": "How much of the fuel's energy the boiler turns into heat over a year. 85% suits a modern condensing boiler; older ones are nearer 75%."},
+    "control_curve": {"type": "bool", "default": True, "group": "control", "label": "Adjust the heating curve",
+                      "help": "While Allow control is on, raises your heating curve a little when electricity is cheap and lowers it while the house runs on stored heat, then puts yours back. "
+                              "Never more than 0.3 above yours or half as much again, whichever is less, and never to water hotter than 45 °C. Starts once it has learned how your radiators respond. Turn off to change only the thermostat."},
     "control_dhw_entity": {"type": "entity", "default": None, "optional": True, "group": "control", "label": "Hot water entity (optional)",
                            "help": "The water_heater entity for the cylinder. When set, Heat Pump Pilot raises its target during a planned reheat and restores it afterwards."},
     "trial_mode": {"type": "bool", "default": False, "group": "control", "label": "Trial: alternate days",
@@ -79,7 +82,7 @@ FIELDS: dict[str, dict[str, Any]] = {
                     "help": "When Predbat is installed, Heat Pump Pilot reads its battery and solar plan to work out what extra heating would really cost in each half hour: "
                             "solar you would otherwise export, the battery, or the grid. Read only; Heat Pump Pilot never changes anything in Predbat. Has no effect without Predbat."},
 }
-OPTION_KEYS = ("control_enabled", "control_climate_entity", "control_dhw_entity", "trial_mode", "operating_mode", "control_max_offset_c",
+OPTION_KEYS = ("control_enabled", "control_climate_entity", "control_curve", "control_dhw_entity", "trial_mode", "operating_mode", "control_max_offset_c",
                "manual_rates", "manual_standing_charge_p_per_day", "comparison_fuel", "oil_price_p_per_litre",
                "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "heat_pump_rated_kw",
                "design_outdoor_c", "use_predbat", "publish_for_predbat")
@@ -220,6 +223,7 @@ class SettingsStore:
         settings.control_enabled = bool(self.values.get("control_enabled", False))
         settings.control_climate_entity = self.values.get("control_climate_entity")
         settings.control_dhw_entity = self.values.get("control_dhw_entity")
+        settings.control_curve = bool(self.values.get("control_curve", True))
         settings.trial_mode = bool(self.values.get("trial_mode", False))
         settings.operating_mode = OperatingMode(self.values["operating_mode"])
         settings.gas_tariff = str(self.values.get("gas_tariff") or "flexible")

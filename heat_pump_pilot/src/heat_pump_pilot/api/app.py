@@ -366,7 +366,7 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
         from ..db import session_scope
 
         with session_scope(p.settings.database_url) as s:
-            if live and p.octopus_api is not None and not p.last_poll.get("live_rates"):
+            if live and p.octopus_api is not None and p.needs_live_rates(days):
                 try:
                     await p.refresh_live_rates(s, days)
                 except Exception as exc:  # noqa: BLE001

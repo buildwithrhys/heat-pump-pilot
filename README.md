@@ -6,7 +6,7 @@
 
 It runs as a Home Assistant add-on. Give it a few days and it will tell you your home's heat loss in plain numbers, show you exactly where every kilowatt-hour went and what it cost, and lay out what it would do differently on your tariff: when to heat the hot water, when to warm the house ahead of expensive electricity, and when to let it coast.
 
-Out of the box Heat Pump Pilot only watches and advises. Letting it move your setpoint is a separate, explicit opt-in with a guard chain around it.
+Out of the box Heat Pump Pilot only watches and advises. Letting it move your setpoint and heating curve is a separate, explicit opt-in with a guard chain around it.
 
 ![Overview](docs/screenshots/desktop-Overview.png)
 

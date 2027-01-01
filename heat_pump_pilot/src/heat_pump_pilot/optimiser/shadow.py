@@ -37,7 +37,7 @@ MIN_EXPENSIVE_WINDOW = timedelta(hours=1)
 
 @dataclass
 class PlanAction:
-    kind: str  # heat_hot_water | preheat_space | coast_space | run_normally
+    kind: str  # heat_hot_water | preheat_space | coast_space | ease_space | run_normally
     start: datetime
     end: datetime
     rate_p: float | None
@@ -57,6 +57,7 @@ ACTION_LABEL = {
     "heat_hot_water": "Heat hot water",
     "preheat_space": "Pre-heat the house",
     "coast_space": "Let the house coast",
+    "ease_space": "Run the radiators cooler",
     "run_normally": "Run normally",
 }
 

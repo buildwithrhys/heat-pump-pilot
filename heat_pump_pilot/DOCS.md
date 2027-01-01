@@ -72,7 +72,7 @@ The heating curve on your Vaillant controller decides how hot the radiator water
 
 It also looks at the minimum flow temperature (too high overrides the curve on mild days) and the outdoor cut-off (above which your house's own heat gains keep it warm).
 
-**Changing a setting.** When Home Assistant offers the setting as an adjustable entity (myVAILLANT does on most systems), the table has a Change button. Heat Pump Pilot shows exactly which entity and values it will set and changes it once, only when you confirm. It never changes these settings by itself. Each request is limited to the entity's own range and to a sensible step (0.5 on the curve), is recorded in the control log, and can be undone from the same place. Without an adjustable entity, change it in the myVAILLANT app.
+**Changing a setting.** When Home Assistant offers the setting as an adjustable entity (myVAILLANT does on most systems), the table has a Change button. Heat Pump Pilot shows exactly which entity and values it will set and changes it once, only when you confirm. On this page it never changes these settings by itself. Each request is limited to the entity's own range and to a sensible step (0.5 on the curve), is recorded in the control log, and can be undone from the same place. Without an adjustable entity, change it in the myVAILLANT app.
 
 After a change the check looks only at heating since the change, so it judges the new setting, and "Since your last change" compares efficiency with what the week before predicted for the same weather, plus whether the rooms were warmer or cooler. Go one step at a time and give each step a few days, including a cold spell before going lower again.
 
@@ -80,7 +80,7 @@ After a change the check looks only at heating since the change, so it judges th
 
 Until the building model is identified, the plan is rule-based: hot water at the end of the cheapest window, a pre-heat before expensive periods when the forecast says heating is needed, and a coast through them. Every line explains itself and says it is rule-based.
 
-Once the heat loss figure reaches 30% confidence, the model-based optimiser takes over. For every half hour of the next 24 it chooses how hard to run the heat pump so that the electricity bill is lowest while the indoor temperature stays inside a comfort band of one degree either side of your setpoint and the house ends the day no colder than the setpoint. It uses the fitted heat loss and thermal capacity, the heat pump's COP at the forecast outdoor temperature, and the half-hourly prices. The Forecast tab shows the predicted indoor temperature for the plan and for a plain thermostat, and the saving between the two. Hot water is scheduled into the cheapest slots per unit of delivered heat before the morning.
+Once the heat loss figure reaches 30% confidence, the model-based optimiser takes over. For every half hour of the next 24 it chooses how hard to run the heat pump so that the electricity bill is lowest while the indoor temperature never falls more than half a degree below what it would have been if left alone, and the house ends no colder. Hotter water makes a heat pump less efficient, and the plan counts that. It uses the fitted heat loss and thermal capacity, the heat pump's COP at the forecast outdoor temperature, and the half-hourly prices. The Forecast tab shows the predicted indoor temperature for the plan and for your heating left alone, and the saving between the two. The saving is always at the same average room temperature, so a cooler house never counts as a saving. On a flat tariff, or when a battery covers the day, steady running is usually cheapest and the plan changes nothing. Hot water is scheduled into the cheapest slots per unit of delivered heat before the morning.
 
 In **shadow** mode each plan is saved. Once its horizon has passed, the model's prediction of indoor temperature is scored against what the sensor measured, and the cost it expected against what the heating actually cost at the prices it had then. Both appear on the System health tab. The target is a typical error under 0.5 °C.
 
@@ -95,8 +95,12 @@ When all three are set, on every collection cycle Heat Pump Pilot reads the curr
 - the readings are stale (indoor temperature older than 30 minutes),
 - the building model is below 50% confidence or the plan is not model-based,
 - you change the thermostat yourself (it then waits four hours before acting again),
-- the house is already below the comfort band,
+- the house is already well below your target and the plan is to heat it less,
 - the add-on stops.
+
+**Your heating curve.** The curve decides how hot the radiator water is, and so how much heat the radiators can give. If the room is still below its target, raising the target does nothing; hotter water does. So while control is on, Heat Pump Pilot also raises the curve in cheap hours and lowers it while the house runs on stored heat. It starts once it has learned how your radiators respond, from about 12 hours of steady heating. It never goes more than 0.3 above your own curve or half as much again (whichever is less), nor below 70% of it, nor to water hotter than 45 °C. Your own curve is saved to disk before the first change and put back for every reason in the list above, and after a power cut as soon as Heat Pump Pilot is running again. If you change the curve yourself, yours stands. Turn off **Adjust the heating curve** on the Settings tab to leave it alone.
+
+Before removing the add-on, switch Allow control off or stop the add-on first, so that it can put your settings back.
 
 Every proposal, change, failure and release is written to the control log, and the System health tab shows what it is holding right now. Suggested sequence: run in shadow for a week, check the heat loss confidence and forecast accuracy, then switch to balanced.
 
@@ -116,6 +120,7 @@ Every proposal, change, failure and release is written to the control log, and t
 | Allow control | off | The interlock. A toggle with a confirmation that lists the preconditions. |
 | Climate entity | the myVAILLANT zone when there is one | The heating zone Heat Pump Pilot may adjust, chosen from a list. |
 | Operating mode | Monitor | Monitor, Shadow, Balanced or Max savings, each explained on its card. The controlling modes light up when Allow control is on. |
+| Adjust the heating curve | on | While control is allowed, raise and lower your heating curve within limits, and put yours back. |
 | Maximum setpoint offset | 1.0 °C | How far Heat Pump Pilot may move your setpoint either way. |
 | Hot water entity | none | Optional water_heater entity. Heat Pump Pilot raises its target during a planned reheat and restores it afterwards. |
 | Trial: alternate days | off | Alternates Heat Pump Pilot days and ordinary-thermostat days so the saving can be measured. Results on Energy costs. |

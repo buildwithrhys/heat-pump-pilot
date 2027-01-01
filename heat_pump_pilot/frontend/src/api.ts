@@ -70,6 +70,7 @@ export interface Balance {
   status: "ok" | "partial" | "inconsistent";
   days_ok: number;
   days_flagged: { date: string; status: string; elec_kwh: number; heat_kwh: number; env_kwh: number | null; mismatch_pct?: number }[];
+  days_rough?: { date: string; mismatch_pct: number }[];
   kwh_heat_ok: number;
   kwh_electric_ok: number;
 }
@@ -96,6 +97,9 @@ export interface GasEquivalent {
   tariff?: string | null;
   region_guessed?: boolean;
   days_used?: number;
+  /** false when too much of the heating had to be left out for the comparison to mean anything */
+  complete?: boolean;
+  rough?: boolean;
   note: string;
   fuel?: "gas" | "oil";
   litres?: number | null;
@@ -123,6 +127,7 @@ export interface StandingChargeLine { pence: number; p_per_day: number | null; d
 export interface Costs {
   period: { start: string; end: string };
   coverage?: { days: number; heat_pump_days?: number; days_with_data: number; first_day_with_data: string | null };
+  heat_pump_read_to?: string | null;
   tariff_code: string | null;
   gas_equivalent: GasEquivalent;
   space_heating: CostBlock;
@@ -339,6 +344,7 @@ export interface ControlStatus {
   last?: { status: string; reason: string; target_c: number | null; mode: string | null } | null;
   max_offset_c?: number;
   mode?: string;
+  curve?: { allowed: boolean; changed: boolean; own: number | null; now: number | null };
 }
 
 export interface ClimateEntity { entity_id: string; name: string; platform: string | null; state: string; current_temperature: number | null; target: number | null }

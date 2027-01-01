@@ -20,7 +20,7 @@ export function PlanList({ plan, compact = false, skipKey }: { plan: ShadowPlan;
     <div className="tablewrap">
       {plan.cost && (
         <p className="muted" style={{ margin: "0 0 10px", fontSize: 13 }}>
-          {plan.storage_learned === false ? "Rough estimate: how well your house holds heat has not been learned yet, so this uses a typical house and the real saving could be much smaller. " : plan.status === "model_based" ? "Model-based plan. " : ""}Space heating about £{(plan.cost.optimised_p / 100).toFixed(2)} optimised against £{(plan.cost.baseline_p / 100).toFixed(2)} for a plain thermostat, saving {plan.cost.saving_p.toFixed(0)}p over {Math.round(plan.horizon_hours ?? 24)} hours.
+          {plan.storage_learned === false ? "Rough estimate: how well your house holds heat has not been learned yet, so this uses a typical house and the real saving could be much smaller. " : plan.status === "model_based" ? "Model-based plan. " : ""}Space heating about £{(plan.cost.optimised_p / 100).toFixed(2)} with this plan against £{(plan.cost.baseline_p / 100).toFixed(2)} if left alone, saving {plan.cost.saving_p.toFixed(0)}p over {Math.round(plan.horizon_hours ?? 24)} hours at the same average warmth.
         </p>
       )}
       <table className="plan">

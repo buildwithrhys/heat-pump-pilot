@@ -9,7 +9,7 @@ const GROUPS: { key: "control" | "prices" | "comparisons" | "advanced"; title: s
   { key: "advanced", title: "Advanced", blurb: "Rarely needed; the defaults suit most homes." },
 ];
 const ORDER: Record<string, string[]> = {
-  control: ["control_enabled", "control_climate_entity", "control_dhw_entity", "operating_mode", "control_max_offset_c", "trial_mode"],
+  control: ["control_enabled", "control_climate_entity", "control_dhw_entity", "control_curve", "operating_mode", "control_max_offset_c", "trial_mode"],
   prices: ["manual_rates", "manual_standing_charge_p_per_day"],
   comparisons: ["comparison_fuel", "oil_price_p_per_litre", "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "design_outdoor_c", "heat_pump_rated_kw"],
   advanced: ["use_predbat", "publish_for_predbat"],
@@ -196,7 +196,7 @@ export default function SettingsPage() {
         <div className="modal-backdrop" onClick={() => setDialog(null)}>
           <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
             <h2 style={{ fontSize: 18, textTransform: "none", letterSpacing: 0 }}>Allow Heat Pump Pilot to control the heating?</h2>
-            <p style={{ fontSize: 14 }}>Heat Pump Pilot will move your room setpoint by up to {dialog.max_offset_c} °C (1.5 times that in Max savings, capped at 2 °C) when the operating mode is Balanced or Max savings. These are the preconditions and whether each is met now:</p>
+            <p style={{ fontSize: 14 }}>Heat Pump Pilot will move your room setpoint by up to {dialog.max_offset_c} °C (1.5 times that in Max savings, capped at 2 °C) when the operating mode is Balanced or Max savings. It will also raise and lower your heating curve within limits and put yours back, unless you turn off Adjust the heating curve. These are the preconditions and whether each is met now:</p>
             <ul style={{ listStyle: "none", padding: 0, margin: "0 0 12px" }}>
               {dialog.checks.map((c) => (
                 <li key={c.key} style={{ display: "flex", gap: 10, alignItems: "baseline", padding: "6px 0", borderBottom: "1px solid var(--line)" }}>

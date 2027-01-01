@@ -154,7 +154,7 @@ header.top .mode { display: none; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; min-height: 104px; color: inherit; }
 .card h3 { margin: 0 0 8px; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--muted); }
 .card .big { font-size: 28px; line-height: 32px; font-weight: 600; letter-spacing: -0.02em; color: var(--foreground); font-variant-numeric: tabular-nums; }
-.card .sub { color: var(--muted); font-size: 13px; line-height: 18px; margin-top: 4px; }
+.card .sub { overflow-wrap: anywhere; color: var(--muted); font-size: 13px; line-height: 18px; margin-top: 4px; }
 .card.info { border-color: var(--green-edge); background: var(--green-wash); }
 .card.info .big { color: var(--good); }
 .card.warn .big { color: var(--warn); }

@@ -1,9 +1,9 @@
 """The one place Heat Pump Pilot writes to Home Assistant.
 
 Kept separate from the read-only client on purpose: nothing else imports this
-module, and it offers three capabilities: setting a target temperature on the
+module, and it offers four capabilities: setting a target temperature on the
 climate entity or the water_heater entity the user named (through ``Controller``,
-under its guards), and setting one of the three Vaillant heating-curve number
+under its guards), setting the heating curve number entity within the ``Controller``'s limits, and setting one of the three Vaillant heating-curve number
 entities when the user confirms a change on the heating curve check (through
 ``Platform.apply_curve_setting``, bounded and logged, with undo), and publishing
 Heat Pump Pilot's own ``sensor.heat_pump_pilot_*`` entities (its heating plan, for Predbat).
@@ -47,8 +47,8 @@ class HAControlAdapter:
             return None
 
     async def set_number(self, entity_id: str, value: float) -> None:
-        """Set a number entity (heating curve, minimum flow, outdoor cut-off). Only ever called
-        from an explicit, confirmed request on the heating curve check."""
+        """Set a number entity. Called from a confirmed request on the heating curve check (curve, minimum
+        flow, outdoor cut-off), and by the Controller for the heating curve alone, within its limits."""
         if not entity_id.startswith("number."):
             raise ValueError("only number entities can be set this way")
         r = await self.client._http.post("/api/services/number/set_value", json={"entity_id": entity_id, "value": value})

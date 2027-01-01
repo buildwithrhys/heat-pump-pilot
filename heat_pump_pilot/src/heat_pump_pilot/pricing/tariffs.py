@@ -71,7 +71,7 @@ DEFAULT_TEMPLATES: list[TariffTemplate] = [
                    requires=["heat_pump", "smart_meter"], note="Designed for heat pumps that can pre-heat before the 16:00 to 19:00 peak."),
     TariffTemplate("FLEX", "Flexible Octopus", "Single flat rate, no smart meter needed.", 25.7, 53.0),
     TariffTemplate("AGILE", "Agile Octopus", "Half-hourly prices set the day before, following the wholesale market.", 0.0, 53.0,
-                   replayable=False, note="Needs the half-hourly price history from the Octopus API, which a later release will fetch."),
+                   replayable=False, note="Prices change every half hour, so it can only be compared using the prices Octopus published."),
 ]
 
 
