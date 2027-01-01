@@ -76,6 +76,9 @@ export interface GasEquivalent {
   boiler_efficiency: number;
   saving_pence: number;
   note: string;
+  fuel?: "gas" | "oil";
+  litres?: number | null;
+  oil_price_p_per_litre?: number | null;
   unit_cost_pence?: number;
   standing_charge_p_per_day?: number | null;
   standing_charge_included?: boolean;
@@ -85,9 +88,14 @@ export interface GasEquivalent {
 
 /** Small print for the gas comparison: whether the gas standing charge is in it. */
 export const gasStandingLine = (g: GasEquivalent) =>
-  g.standing_charge_included
+  g.fuel === "oil" ? "no standing charge on oil" : g.standing_charge_included
     ? `includes gas standing charge ${g.standing_charge_p_per_day}p/day${g.standing_charge_days && g.standing_charge_days > 1 ? ` × ${g.standing_charge_days} days` : ""}`
     : "gas standing charge not included (not set in Settings)";
+
+/** The price the comparison used, in the unit that fuel is sold in. */
+export const fuelPrice = (g: GasEquivalent) => (g.fuel === "oil" ? `${g.oil_price_p_per_litre}p per litre` : `${g.price_p_per_kwh}p`);
+/** How much fuel the boiler would have burned. */
+export const fuelUsed = (g: GasEquivalent) => (g.fuel === "oil" ? `${(g.litres ?? 0).toFixed(0)} litres of oil` : `${g.kwh_gas.toFixed(0)} kWh of gas`);
 
 export interface StandingChargeLine { pence: number; p_per_day: number | null; days: number; label: string }
 
@@ -317,8 +325,9 @@ export interface Precondition { key: string; label: string; met: boolean; detail
 export interface Preconditions { checks: Precondition[]; all_met: boolean; max_offset_c: number }
 
 export interface SettingsField {
-  type: "enum" | "number" | "bool" | "entity";
-  group?: "control" | "comparisons" | "advanced";
+  type: "enum" | "number" | "bool" | "entity" | "text";
+  group?: "control" | "prices" | "comparisons" | "advanced";
+  placeholder?: string;
   lines?: Record<string, string>;
   default: number | string | null;
   optional?: boolean;

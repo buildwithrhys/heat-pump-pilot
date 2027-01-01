@@ -2,14 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import { announceMode, api, MODE_LABEL, type ClimateEntity, type Preconditions, type SettingsDoc, type SettingsField } from "../api";
 
 type Val = number | string | boolean | null;
-const GROUPS: { key: "control" | "comparisons" | "advanced"; title: string; blurb: string }[] = [
+const GROUPS: { key: "control" | "prices" | "comparisons" | "advanced"; title: string; blurb: string }[] = [
   { key: "control", title: "Control", blurb: "Whether Heat Pump Pilot may act, on what, and how far." },
-  { key: "comparisons", title: "Comparisons", blurb: "Figures used for the gas comparison and the survey check on the Overview." },
+  { key: "prices", title: "Electricity prices", blurb: "For suppliers other than Octopus, such as EDF. With the Octopus Energy integration set up, leave these empty." },
+  { key: "comparisons", title: "Comparisons", blurb: "Figures used for the gas or oil comparison and the survey check on the Overview." },
   { key: "advanced", title: "Advanced", blurb: "Rarely needed; the defaults suit most homes." },
 ];
 const ORDER: Record<string, string[]> = {
   control: ["control_enabled", "control_climate_entity", "control_dhw_entity", "operating_mode", "control_max_offset_c", "trial_mode"],
-  comparisons: ["gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw"],
+  prices: ["manual_rates", "manual_standing_charge_p_per_day"],
+  comparisons: ["comparison_fuel", "oil_price_p_per_litre", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw"],
   advanced: ["use_predbat", "publish_for_predbat", "design_outdoor_c"],
 };
 
@@ -128,7 +130,7 @@ export default function SettingsPage() {
             {f.choices?.map((c) => {
               const controlling = c === "balanced" || c === "max_savings";
               const disabled = controlling && !possible;
-              const active = doc.values.operating_mode === c;
+              const active = doc.values[key] === c;
               return (
                 <button key={c} type="button" disabled={disabled} onClick={() => commit(key, c)} className={`card radio ${active ? "active" : ""}`} style={{ textAlign: "left", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.55 : 1, font: "inherit" }} aria-pressed={active}>
                   <h3 style={{ color: active ? "var(--primary)" : undefined }}>{f.labels?.[c] ?? c}{active ? <span className="tag measured">current</span> : null}</h3>
@@ -138,6 +140,20 @@ export default function SettingsPage() {
               );
             })}
           </div>
+        </div>
+      );
+    }
+    if (key === "oil_price_p_per_litre" && doc.values.comparison_fuel !== "oil") return null;
+    if ((key === "gas_price_p_per_kwh" || key === "gas_standing_charge_p_per_day") && doc.values.comparison_fuel === "oil") return null;
+    if (f.type === "text") {
+      const save = () => { const raw = (draft[key] ?? "").trim(); if (raw !== String(doc.values[key] ?? "")) commit(key, raw || null); };
+      return (
+        <div className="card" key={key}>
+          <h3>{f.label}<Saved k={key} /></h3>
+          <input type="text" value={draft[key] ?? ""} placeholder={f.placeholder} aria-label={f.label}
+            onChange={(e) => setDraft((x) => ({ ...x, [key]: e.target.value }))} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
+            style={{ width: "100%", font: "inherit", fontSize: 16, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)" }} />
+          <div className="sub" style={{ marginTop: 8 }}>{f.help}</div>
         </div>
       );
     }

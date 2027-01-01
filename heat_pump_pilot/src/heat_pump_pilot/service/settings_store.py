@@ -35,10 +35,21 @@ FIELDS: dict[str, dict[str, Any]] = {
                        "labels": {"monitor": "Monitor", "shadow": "Shadow", "balanced": "Balanced", "max_savings": "Max savings"},
                        "lines": MODE_LINES, "group": "control", "label": "Operating mode",
                        "help": "Balanced and Max savings need Allow control on."},
+    "manual_rates": {"type": "text", "default": None, "optional": True, "group": "prices", "label": "Your electricity prices", "placeholder": "00:00 7.9, 05:00 26.5",
+                     "help": "Only needed if you are not with Octopus, or Heat Pump Pilot cannot read your prices. Write each start time and the price in pence from then on, including VAT: "
+                             "00:00 7.9, 05:00 26.5 means 7.9p from midnight and 26.5p from 05:00. One number means the same price all day. "
+                             "A change applies from today; days before keep the price they had, except in the first 24 hours, so you can correct a typing mistake. Leave empty to use the Octopus integration."},
+    "manual_standing_charge_p_per_day": {"type": "number", "default": None, "min": 0.0, "max": 300.0, "step": 0.01, "unit": "p/day", "optional": True, "group": "prices",
+                                         "label": "Electricity standing charge", "help": "Optional. Used only with the prices you enter here. Shown once per day, never added to heating or hot water costs."},
+    "comparison_fuel": {"type": "enum", "default": "gas", "choices": ["gas", "oil"], "labels": {"gas": "Gas", "oil": "Oil"},
+                        "lines": {"gas": "Compare with a mains gas boiler.", "oil": "Compare with a heating oil (kerosene) boiler."},
+                        "group": "comparisons", "label": "Compare the heat pump with", "help": "Which boiler the \"same heat\" comparison uses."},
+    "oil_price_p_per_litre": {"type": "number", "default": 70.0, "min": 0.0, "max": 300.0, "step": 0.1, "unit": "p/litre", "group": "comparisons",
+                              "label": "Heating oil price", "help": "Used only when comparing with oil. Enter what you paid per litre at your last delivery, including VAT; 70p is only a starting figure. One litre is counted as 10.35 kWh."},
     "gas_price_p_per_kwh": {"type": "number", "default": 6.24, "min": 0.0, "max": 50.0, "step": 0.01, "unit": "p/kWh", "group": "comparisons",
                             "label": "Gas unit price", "help": "Used only for the \"same heat on gas\" comparison. Your gas unit rate including VAT."},
     "boiler_efficiency": {"type": "number", "default": 0.85, "min": 0.5, "max": 1.0, "step": 0.01, "unit": "", "group": "comparisons",
-                          "label": "Gas boiler efficiency", "help": "Seasonal efficiency the comparison assumes. 0.85 suits a modern condensing boiler; older ones are nearer 0.75."},
+                          "label": "Boiler efficiency", "help": "Seasonal efficiency the comparison assumes. 0.85 suits a modern condensing boiler; older ones are nearer 0.75."},
     "control_dhw_entity": {"type": "entity", "default": None, "optional": True, "group": "control", "label": "Hot water entity (optional)",
                            "help": "The water_heater entity for the cylinder. When set, Heat Pump Pilot raises its target during a planned reheat and restores it afterwards."},
     "trial_mode": {"type": "bool", "default": False, "group": "control", "label": "Trial: alternate days",
@@ -63,6 +74,7 @@ FIELDS: dict[str, dict[str, Any]] = {
                             "solar you would otherwise export, the battery, or the grid. Read only; Heat Pump Pilot never changes anything in Predbat. Has no effect without Predbat."},
 }
 OPTION_KEYS = ("control_enabled", "control_climate_entity", "control_dhw_entity", "trial_mode", "operating_mode", "control_max_offset_c",
+               "manual_rates", "manual_standing_charge_p_per_day", "comparison_fuel", "oil_price_p_per_litre",
                "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw",
                "design_outdoor_c", "use_predbat", "publish_for_predbat")
 # keys that older releases held in the Supervisor options file
@@ -103,6 +115,17 @@ def validate(key: str, value: Any) -> Any:
         return v
     if value in (None, "") and spec.get("optional"):
         return None
+    if spec["type"] == "text":
+        from ..pricing.manual import parse_schedule
+
+        text = " ".join(str(value).split())
+        if not text:
+            return None
+        try:
+            parse_schedule(text)
+        except ValueError as exc:
+            raise SettingsError(str(exc)) from exc
+        return text
     try:
         v = float(value)
     except (TypeError, ValueError) as exc:
@@ -167,6 +190,10 @@ class SettingsStore:
         settings.gas_price_p_per_kwh = float(self.values["gas_price_p_per_kwh"])
         settings.boiler_efficiency = float(self.values["boiler_efficiency"])
         settings.gas_standing_charge_p_per_day = self.values.get("gas_standing_charge_p_per_day")
+        settings.comparison_fuel = str(self.values.get("comparison_fuel") or "gas")
+        settings.oil_price_p_per_litre = float(self.values.get("oil_price_p_per_litre", 70.0))
+        settings.manual_rates = self.values.get("manual_rates")
+        settings.manual_standing_charge_p_per_day = self.values.get("manual_standing_charge_p_per_day")
         settings.control_max_offset_c = float(self.values["control_max_offset_c"])
         settings.design_outdoor_c = self.values.get("design_outdoor_c")
         settings.survey_heat_loss_kw = self.values.get("survey_heat_loss_kw")

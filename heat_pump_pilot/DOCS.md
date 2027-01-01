@@ -117,7 +117,11 @@ Every proposal, change, failure and release is written to the control log, and t
 | Maximum setpoint offset | 1.0 °C | How far Heat Pump Pilot may move your setpoint either way. |
 | Hot water entity | none | Optional water_heater entity. Heat Pump Pilot raises its target during a planned reheat and restores it afterwards. |
 | Trial: alternate days | off | Alternates Heat Pump Pilot days and ordinary-thermostat days so the saving can be measured. Results on Energy costs. |
-| Gas unit price, boiler efficiency | 6.24p, 0.85 | For the "same heat on gas" comparison. |
+| Your electricity prices | empty | For suppliers other than Octopus. Start times and prices, for example `00:00 7.9, 05:00 26.5`. Empty uses the Octopus integration. |
+| Electricity standing charge | empty | Used only with the prices above. |
+| Compare the heat pump with | Gas | Gas or heating oil. |
+| Heating oil price | 70p a litre | For the oil comparison. Put in what you paid at your last delivery. |
+| Gas unit price, boiler efficiency | 6.24p, 0.85 | For the "same heat" comparison. |
 | Design outdoor temperature | from your region | The outdoor temperature heat loss is quoted at. |
 | Surveyed heat loss and its outdoor temperature | empty | From your installer's survey; used as a starting point and shown beside the learned figure. |
 | Heat pump rated output | empty | Nameplate kW, to show the margin over your heat loss. |
@@ -134,6 +138,9 @@ The database and discovery reports live in the add-on's `/data` directory. It su
 
 ## Troubleshooting
 
+Still stuck? [Report it here](https://github.com/buildwithrhys/heat-pump-pilot/issues/new).
+
+- **No electricity prices.** With Octopus, set up the Octopus Energy integration. With any other supplier, enter your prices on the Settings tab.
 - **Not in the sidebar.** Switch on **Show in sidebar** on the add-on page.
 - **"Learning" instead of a heat loss figure.** Fewer than 24 hours of usable indoor, outdoor and heat data so far, or a signal is missing. Check the System health tab.
 - **A signal mapped to the wrong entity, or missing.** On System health, click Change next to the signal and pick from the candidates Heat Pump Pilot scored, or go back to automatic. Your choice is kept across restarts and updates.

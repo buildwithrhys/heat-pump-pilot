@@ -28,7 +28,7 @@ Out of the box Heat Pump Pilot only watches and advises. Letting it move your se
 
 ## Install
 
-[![Add repository to my Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbuildwithrhys%2Fheat_pump_pilot)
+[![Add repository to my Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbuildwithrhys%2Fheat-pump-pilot)
 
 1. Click the badge above, or in Home Assistant go to **Settings → Add-ons → Add-on store → ⋮ → Repositories** and add `https://github.com/buildwithrhys/heat-pump-pilot`.
 2. Find **Heat Pump Pilot** in the store and click **Install**. The image is built on your machine and takes a few minutes.
@@ -36,8 +36,6 @@ Out of the box Heat Pump Pilot only watches and advises. Letting it move your se
 4. Open **Heat Pump Pilot** from the sidebar.
 
 No access token is needed. The add-on reads Home Assistant through the Supervisor.
-
-The badge needs this repository to be public. While it is private, install from a folder instead: copy `heat_pump_pilot/` to `/addons/heat_pump_pilot` on the Home Assistant host, then refresh the add-on store and look under **Local add-ons**.
 
 ## First run
 
@@ -47,7 +45,12 @@ The heat loss figure appears once a full day of usable data exists and tightens 
 
 ## What Heat Pump Pilot works with
 
-Any heat pump, tariff, weather and solar source that is already in Home Assistant can be mapped. The pilot installation is a Vaillant aroTHERM via myVAILLANT, Octopus Intelligent Go via the Octopus Energy integration, OpenWeatherMap, Solcast and Huawei Solar for PV and battery. Entity names from other integrations are matched by discovery hints, and the mapping is shown on the System health tab.
+- **Vaillant, through the myVAILLANT integration.** Built on an aroTHERM pro and tested by a contributor on an aroTHERM plus. Sensors are found automatically.
+- **Vaillant through ebusd, and other makes of heat pump.** Not tested yet. Choose your sensors by hand on System health. To learn heat loss it needs running totals in kWh for electricity used and heat delivered, as well as indoor and outdoor temperature. A power reading in watts is not enough on its own.
+- **Octopus tariffs,** through the Octopus Energy integration, including Intelligent Go, Go, Cosy and Agile.
+- **Any other electricity supplier,** such as EDF: enter your prices on the Settings tab.
+- **Weather** from any Home Assistant weather integration with hourly forecasts.
+- **Solar and battery:** built with Solcast and Huawei Solar; choose others by hand on System health.
 
 ## Settings
 
@@ -57,6 +60,10 @@ The add-on's Configuration tab holds only install-time and safety settings: data
 - **Operating mode**: Monitor records, prices and advises. Shadow also saves every plan for scoring. Balanced and Max savings allow control, once Allow control and a climate entity are set.
 
 Full details are in [heat_pump_pilot/DOCS.md](heat_pump_pilot/DOCS.md).
+
+## Problems, questions and ideas
+
+[Report a problem or ask a question here](https://github.com/buildwithrhys/heat-pump-pilot/issues/new). Say which heat pump and which Home Assistant integration you use, and attach the file from **Download diagnostics** at the bottom of the System health tab if you can. Have a look through it first and remove anything you would rather not post publicly.
 
 ## Safety
 

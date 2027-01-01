@@ -417,7 +417,7 @@ class HAOctopusTariffProvider:
         states = {s.entity_id: s for s in await self.client.states() if s.entity_id.startswith(("sensor.octopus_energy", "event.octopus_energy", "binary_sensor.octopus_energy"))}
         imp = next((s for eid, s in states.items() if eid.endswith("_current_rate") and "export" not in eid), None)
         if imp is None:
-            raise RuntimeError("No Octopus import current_rate sensor found")
+            raise RuntimeError("No electricity prices found. With Octopus, set up the Octopus Energy integration; with any other supplier, enter your prices on the Settings tab.")
         tariff = imp.attributes.get("tariff", "unknown")
         exp = next((s for eid, s in states.items() if eid.endswith("_export_current_rate")), None)
         rates: list[RateInterval] = []

@@ -78,6 +78,12 @@ class Settings(BaseSettings):
     gas_price_p_per_kwh: float = 6.24
     gas_standing_charge_p_per_day: float | None = None  # optional; added to the gas side of the comparison per day
     boiler_efficiency: float = 0.85
+    comparison_fuel: str = "gas"  # "gas" or "oil"
+    oil_price_p_per_litre: float = 70.0
+
+    # Electricity prices typed by the user, for suppliers without half-hourly rates in Home Assistant
+    manual_rates: str | None = None
+    manual_standing_charge_p_per_day: float | None = None
 
     # Simulation
     sim_seed: int = 42

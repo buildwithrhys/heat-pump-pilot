@@ -1,7 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
+Most of this release is by [@cjcharles0](https://github.com/cjcharles0). Thank you, and thank you to everyone who reported a problem.
+
+**If Heat Pump Pilot could not find your heat pump before, update and restart it, then open System health.**
+
+- **The install button in the README works.** It pointed to an address that does not exist, so adding the repository that way failed.
+- **Electricity prices for any supplier.** If you are not with Octopus, enter your start times and prices on the Settings tab, for example `00:00 7.9, 05:00 26.5`. A change applies from today and does not rewrite what past days cost.
+- **Compare with oil as well as gas.** Choose the fuel on the Settings tab and enter your price per litre.
+- The README and documentation now link to where to report a problem, and say plainly which heat pumps have been tested.
 - **A sensor you choose on System health now shows as saved straight away.** Your choice was always stored, but the table kept showing the old sensor until you reloaded the page. The row now changes as soon as you click Use, with the new sensor's own reading. Before, the last value from the old sensor could be shown under the new sensor's name for a few minutes, here and on Overview.
 - **A return temperature sensor now improves the whole heating curve check.** Without one, the check assumes the water comes back from the radiators 5 °C cooler than it went out. With one, that 5 °C was still used for part of the sum, which made the water your house needs look hotter than it is if your real difference is smaller. After about 12 hours of heating with the sensor, your own measured difference is used throughout, so the suggested curve may change. The page now says which of the two it is using.
 - **Sensors you add to Home Assistant can be chosen without restarting the add-on.** The Change dropdown on System health was filled once, when the add-on started, so a sensor from an integration set up later was missing. The list is now updated whenever you open System health. Opening the page never changes which sensors are in use. A sensor that had no unit when the add-on started can now be chosen as soon as it reports one.

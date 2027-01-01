@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { gasStandingLine, api, goToTab, num, pounds, type Costs, type DailyRow } from "../api";
+import { fuelPrice, fuelUsed, gasStandingLine, api, goToTab, num, pounds, type Costs, type DailyRow } from "../api";
 import { Term, tip } from "../glossary";
 import { TrialSection } from "./trial";
 import { EnergyFlow } from "./flow";
@@ -70,7 +70,7 @@ export default function CostsPage() {
           <option value="auto">By {effectiveGroup} (auto)</option><option value="day">By day</option><option value="week">By week</option><option value="month">By month</option>
         </select></label>
         <a className="chip" href={api.costsCsvUrl({ ...q, group: effectiveGroup })} download style={{ display: "inline-flex", alignItems: "center", textDecoration: "none" }}>Download CSV</a>
-        <span className="muted">Tariff {s.tariff_code ?? "unknown"}</span>
+        <span className="muted">{s.tariff_code === "MANUAL" ? "Your own prices, from Settings" : `Tariff ${s.tariff_code ?? "unknown"}`}</span>
       </div>
       <p className="sources-line">Heat pump energy figures are Vaillant's own estimates, not metered readings, and arrive one to two hours late<Term k="vaillant_estimate" />. Whole home import is {s.whole_home_import.source === "smart_meter_half_hourly" ? "half-hourly smart meter data" : "from the Octopus meter reading"}<Term k="metered" />. <button type="button" className="linkish" onClick={() => goToTab("System health")}>Data quality by signal</button></p>
       {s.coverage && s.coverage.days_with_data < s.coverage.days && (
@@ -91,7 +91,7 @@ export default function CostsPage() {
         ) : (
           <div className="card"><h3>Whole home import</h3><div className="big">{pounds(s.whole_home_import.cost_pence)}</div><div className="sub">{num(s.whole_home_import.kwh, 1, " kWh")} metered{s.whole_home_import.days_with_data != null && s.whole_home_import.days_with_data < days ? ` on ${s.whole_home_import.days_with_data} of ${days} days${s.whole_home_import.last_day_with_data ? `, latest ${ukDate(s.whole_home_import.last_day_with_data)}` : ""}` : ""} · plus {s.standing_charge?.label ?? "Standing charge (fixed, per day)"}<Term k="standing_charge" />: {s.standing_charge?.p_per_day != null ? `${s.standing_charge.p_per_day.toFixed(2)}p${s.standing_charge.days > 1 ? ` × ${s.standing_charge.days} days = ${pounds(s.standing_charge.pence)}` : ""}` : pounds(s.standing_charge_pence)}</div></div>
         )}
-        <div className={`card ${s.gas_equivalent.saving_pence >= 0 ? "info" : "warn"}`}><h3>Same heat on gas<Term k="gas_comparison" /></h3><div className="big">{pounds(s.gas_equivalent.cost_pence)}</div><div className="sub">{s.gas_equivalent.saving_pence >= 0 ? `heat pump ${pounds(s.gas_equivalent.saving_pence)} cheaper` : `heat pump ${pounds(-s.gas_equivalent.saving_pence)} dearer`} · {num(s.gas_equivalent.kwh_gas, 0, " kWh")} of gas at {s.gas_equivalent.price_p_per_kwh}p, {Math.round(s.gas_equivalent.boiler_efficiency * 100)}% boiler, {gasStandingLine(s.gas_equivalent)}</div></div>
+        <div className={`card ${s.gas_equivalent.saving_pence >= 0 ? "info" : "warn"}`}><h3>Same heat on {s.gas_equivalent.fuel ?? "gas"}<Term k="gas_comparison" /></h3><div className="big">{pounds(s.gas_equivalent.cost_pence)}</div><div className="sub">{s.gas_equivalent.saving_pence >= 0 ? `heat pump ${pounds(s.gas_equivalent.saving_pence)} cheaper` : `heat pump ${pounds(-s.gas_equivalent.saving_pence)} dearer`} · {fuelUsed(s.gas_equivalent)} at {fuelPrice(s.gas_equivalent)}, {Math.round(s.gas_equivalent.boiler_efficiency * 100)}% boiler, {gasStandingLine(s.gas_equivalent)}</div></div>
       </div>
 
       <TrialSection />

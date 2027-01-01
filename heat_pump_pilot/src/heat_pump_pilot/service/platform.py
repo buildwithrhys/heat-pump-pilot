@@ -22,10 +22,11 @@ from ..config import DataMode, OperatingMode, Settings, get_settings
 from ..db import init_db, session_scope
 from ..db import models as m
 from ..db.session import as_utc
-from ..domain import SIGNAL_CATALOGUE, CapabilityReport, Measurement, Provenance, Quality, RateInterval, Signal
+from ..domain import SIGNAL_CATALOGUE, CapabilityReport, Measurement, Provenance, Quality, RateInterval, Signal, StandingCharge
 from ..integrations.base import ProviderHealth
 from ..model import DESIGN_INDOOR_C, MIN_BALANCE_DAYS, COPModel, combine_estimates, design_outdoor_c, fit_cop_model, fit_daily_balance, fit_rc_model, prior_cop_model, survey_to_coefficient
 from ..optimiser import MPCInputs, build_mpc_plan, build_shadow_plan
+from ..pricing.manual import MANUAL_CODE, TariffSource, local_midnight, manual_rates, parse_schedule
 from ..pricing import RATES_AS_OF, REGION_NAMES, PriceClass, planning_prices, price_actual, reconcile_template, SlotPrice, build_rate_book, classify_slots, load_templates, replay, replay_with_book, scenario_intervals, standing_charge_for_period, standing_charge_per_day, tariff_family
 from ..timeutils import LONDON, local_day_bounds, now_utc
 from . import repository as repo
@@ -52,6 +53,7 @@ class Platform:
     seen_at: dict[str, datetime] = field(default_factory=dict)  # signal -> when its entity was last seen live
     predbat: Any = None  # Predbat's published plan, read each cycle when Predbat is installed (read only)
     _memo: dict[tuple, Any] = field(default_factory=dict)
+    _manual_filled: tuple | None = None  # the typed prices whose past days have been filled
     _hourly_sync: tuple = (None, None)  # when the hourly statistics were last read, and for which sensors
 
     def _cached(self, key: tuple, compute):
@@ -255,6 +257,29 @@ class Platform:
         self._memo.clear()
         return n
 
+    def fill_manual_history(self, s, now: datetime) -> int:
+        """Price the days before the prices on the Settings tab were entered.
+
+        Days that already have a price keep it, because a price change must not rewrite past costs. The
+        exception is the first 24 hours after prices are first entered, when a change is a correction."""
+        key = (self.settings.manual_rates, self.settings.manual_standing_charge_p_per_day)
+        if self._manual_filled == key or not self.settings.manual_rates:
+            return 0
+        end = local_midnight(now.astimezone(LONDON).date())
+        start = local_midnight(end.astimezone(LONDON).date() - timedelta(days=self.settings.backfill_days))
+        first_entered = s.query(func.min(m.TariffRateInterval.observed_at)).filter_by(tariff_code=MANUAL_CODE).scalar()
+        correcting = first_entered is None or now - as_utc(first_entered) < timedelta(hours=24)
+        have = {as_utc(r.start) for r in repo.rates_for(s, MANUAL_CODE, start, end)}
+        rows = [r for r in manual_rates(parse_schedule(self.settings.manual_rates), start, end) if correcting or as_utc(r.start) not in have]
+        n = repo.upsert_rates(s, rows, now) if rows else 0
+        sc = self.settings.manual_standing_charge_p_per_day
+        older = s.query(m.TariffStandingCharge).filter(m.TariffStandingCharge.tariff_code == MANUAL_CODE, m.TariffStandingCharge.start < end).count()
+        if sc is not None and (correcting or not older):
+            repo.upsert_standing_charges(s, [StandingCharge(start=start, end=None, pence_per_day=sc, tariff_code=MANUAL_CODE)], now)
+        self._manual_filled = key
+        self._memo.clear()
+        return n
+
     async def backfill(self, days: int) -> int:
         end = self.clock.now()
         start = end - timedelta(days=days)
@@ -302,6 +327,8 @@ class Platform:
                 snap = await self.tariff.snapshot()
                 result["rates"] = repo.upsert_rates(s, snap.rates, snap.observed_at)
                 repo.upsert_standing_charges(s, snap.standing_charges, snap.observed_at)
+                if snap.import_tariff_code == MANUAL_CODE:
+                    self.fill_manual_history(s, snap.observed_at)
                 result["dispatches"] = repo.record_dispatches(s, self.property_id, snap.dispatches)
                 if hasattr(self.tariff, "metered_intervals"):
                     try:
@@ -1907,10 +1934,12 @@ class Platform:
         cost_for_gas = (hc * (sh_bal["kwh_electric_ok"] / hk) if hk else 0.0) + (dc * (hw_bal["kwh_electric_ok"] / dk) if dk else 0.0)
         eff = max(0.5, min(1.0, self.settings.boiler_efficiency))
         gas_kwh = heat_for_gas / eff
-        gas_unit_cost = gas_kwh * self.settings.gas_price_p_per_kwh
+        on_oil = self.settings.comparison_fuel == "oil"
+        fuel_price = self.settings.oil_price_p_per_litre / OIL_KWH_PER_LITRE if on_oil else self.settings.gas_price_p_per_kwh
+        gas_unit_cost = gas_kwh * fuel_price
         # A household on gas also pays a gas standing charge, for each day compared, in full. The
         # electricity standing charge is paid either way, so it is on neither side.
-        gas_sc = self.settings.gas_standing_charge_p_per_day
+        gas_sc = None if on_oil else self.settings.gas_standing_charge_p_per_day  # oil has no standing charge
         gas_days = len(set(sh_bal["ok_days"]) | set(hw_bal["ok_days"])) if heat_for_gas > 0 else 0
         gas_sc_pence = (gas_sc or 0.0) * gas_days
         gas_cost = round(gas_unit_cost + gas_sc_pence, 2)
@@ -1922,13 +1951,15 @@ class Platform:
             "coverage": coverage,
             "period": {"start": start.isoformat(), "end": end.isoformat()},
             "tariff_code": tariff_code,
-            "gas_equivalent": {"kwh_gas": round(gas_kwh, 3), "cost_pence": gas_cost, "price_p_per_kwh": self.settings.gas_price_p_per_kwh,
+            "gas_equivalent": {"kwh_gas": round(gas_kwh, 3), "cost_pence": gas_cost, "price_p_per_kwh": round(fuel_price, 3),
+                               "fuel": "oil" if on_oil else "gas", "litres": round(gas_kwh / OIL_KWH_PER_LITRE, 2) if on_oil else None,
+                               "oil_price_p_per_litre": self.settings.oil_price_p_per_litre if on_oil else None,
                                "boiler_efficiency": eff, "saving_pence": round(gas_cost - cost_for_gas, 2),
                                "days_used": sh_bal["days_ok"], "unit_cost_pence": round(gas_unit_cost, 2),
                                "standing_charge_p_per_day": gas_sc, "standing_charge_included": bool(gas_sc), "standing_charge_pence": round(gas_sc_pence, 2),
                                "standing_charge_days": gas_days,
-                               "note": ("Modelled what-if: the same delivered heat from a gas boiler at the configured efficiency and unit price, on days whose heat pump figures add up. "
-                                        + (f"Includes a gas standing charge of {gas_sc:g}p for each of the {gas_days} days compared. " if gas_sc else "Gas standing charge not included (not set on the Settings tab). ")
+                               "note": (f"Modelled what-if: the same delivered heat from {'an oil' if on_oil else 'a gas'} boiler at the configured efficiency and unit price, on days whose heat pump figures add up. "
+                                        + (f"Includes a gas standing charge of {gas_sc:g}p for each of the {gas_days} days compared. " if gas_sc else "" if on_oil else "Gas standing charge not included (not set on the Settings tab). ")
                                         + "Your electricity standing charge is left out of both sides, because you pay it either way.")},
             "space_heating": {"kwh_electric": hk, "kwh_heat": heat_kwh_th, "kwh_env": sh_bal["kwh_env"], "cop": sh_bal["cop"],
                               "cost_pence": hc, "pence_per_kwh_heat": sh_bal["pence_per_kwh_heat"], "balance": {k: v for k, v in sh_bal.items() if k not in ("cop", "kwh_env", "pence_per_kwh_heat")},
@@ -2128,6 +2159,9 @@ def _ri(r: m.TariffRateInterval) -> RateInterval:
                         is_intelligent_adjusted=r.is_intelligent_adjusted, is_capped=r.is_capped, provenance=Provenance(r.provenance))
 
 
+OIL_KWH_PER_LITRE = 10.35  # kerosene (burning oil), gross calorific value
+
+
 class _RealClock:
     def now(self) -> datetime:
         return now_utc()
@@ -2164,7 +2198,7 @@ def build_platform(settings: Settings | None = None, options_file: Path | None =
         cfg = SimConfig(seed=settings.sim_seed, days=settings.sim_days + 3)
         home = SimulatedHome(cfg)
         clock = SimClock(cfg.start + timedelta(days=settings.sim_days) - timedelta(hours=6))
-        p = Platform(settings, SimulatedTelemetryProvider(home, clock), SimulatedTariffProvider(home, clock),
+        p = Platform(settings, SimulatedTelemetryProvider(home, clock), TariffSource(SimulatedTariffProvider(home, clock), settings, clock),
                      SimulatedWeatherProvider(home, clock), SimulatedSolarProvider(home, clock), clock, simulated_home=home)
         from ..control import Controller
         from ..integrations.homeassistant.control import RecordingControlAdapter
@@ -2176,7 +2210,8 @@ def build_platform(settings: Settings | None = None, options_file: Path | None =
     from ..integrations.homeassistant.providers import HAOctopusTariffProvider, HASolcastProvider, HATelemetryProvider, HAWeatherProvider
 
     client = HAClient()
-    p = Platform(settings, HATelemetryProvider(client), HAOctopusTariffProvider(client), HAWeatherProvider(client), HASolcastProvider(client), _RealClock())
+    clock = _RealClock()
+    p = Platform(settings, HATelemetryProvider(client), TariffSource(HAOctopusTariffProvider(client), settings, clock), HAWeatherProvider(client), HASolcastProvider(client), clock)
     from ..pricing.octopus_api import OctopusAPI
 
     p.octopus_api = OctopusAPI()

@@ -111,7 +111,7 @@ export default function ForecastPage() {
           : "The charts below are the inputs behind the plan: prices, weather and solar. Faded price bars are hours Octopus has not published yet; they assume the same prices as the latest published day."}
       </div>
       <div className="chart">
-        <h4>Electricity price per kWh, next 48 hours<Term text={`Your tariff: ${t.tariff_code}. Prices include VAT.`} /></h4>
+        <h4>Electricity price per kWh, next 48 hours<Term text={`${t.tariff_code === "MANUAL" ? "The prices you entered on the Settings tab." : `Your tariff: ${t.tariff_code}.`} Prices include VAT.`} /></h4>
         <div className="legend">
           {Object.keys(CLASS_LABEL).filter((k) => (t.slot_summary[k] ?? 0) > 0).map((k) => (
             <span key={k} title={CLASS_TIP[k]} style={{ "--c": colour[k] } as React.CSSProperties}>{CLASS_LABEL[k]} ({t.slot_summary[k]} half-hours)</span>
