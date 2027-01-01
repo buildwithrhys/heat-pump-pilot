@@ -11,11 +11,15 @@ import logging
 import math
 import statistics
 from dataclasses import dataclass, field
+import json
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func
+
+from ..analytics.supply import HourSupply, blended_cost, home_supply
+from ..pricing.gas import GAS_TARIFFS, GasDay, cap_price, nearest_region, today_local, value_on
 
 from ..analytics import allocate_heat_pump_categories, counter_to_intervals, energy_balance, reconcile
 from ..config import DataMode, OperatingMode, Settings, get_settings
@@ -53,6 +57,7 @@ class Platform:
     seen_at: dict[str, datetime] = field(default_factory=dict)  # signal -> when its entity was last seen live
     predbat: Any = None  # Predbat's published plan, read each cycle when Predbat is installed (read only)
     _memo: dict[tuple, Any] = field(default_factory=dict)
+    gas_prices: dict[str, Any] = field(default_factory=dict)  # published gas prices, as last fetched
     _manual_filled: tuple | None = None  # the typed prices whose past days have been filled
     _hourly_sync: tuple = (None, None)  # when the hourly statistics were last read, and for which sensors
 
@@ -101,6 +106,9 @@ class Platform:
             relabelled = repo.relabel_statistics_rows(s, self.property_id)
             if relabelled:
                 log.warning("tagged %d statistics rows as a separate source so they are never differenced against live readings", relabelled)
+            part = repo.drop_part_filled_intervals(s, self.property_id)
+            if part:
+                log.warning("removed %d half-hourly meter figures stored before they were complete", part)
             purged = repo.purge_misstamped_history(s, self.property_id)
             if purged:
                 log.warning("removed %d mis-stamped history rows from an earlier release", purged)
@@ -167,6 +175,65 @@ class Platform:
         await self.poll_once()
         if self.settings.data_mode == DataMode.HOME_ASSISTANT:
             await self.backfill_rates(self.settings.backfill_days)
+
+    def gas_region(self) -> tuple[str | None, bool]:
+        """The electricity region prices are published for, and whether it is a guess from the home's location."""
+        code = self.last_poll.get("tariff_code") or ""
+        last = code.rsplit("-", 1)[-1]
+        if code.startswith("E-") and len(last) == 1:
+            return last, False
+        return nearest_region(self.settings.latitude, self.settings.longitude), True
+
+    async def refresh_gas_prices(self) -> bool:
+        """Look up the chosen gas tariff's published prices: once a day, and when the choice or region changes."""
+        choice = self.settings.gas_tariff
+        region, guessed = self.gas_region()
+        if choice not in GAS_TARIFFS or self.octopus_api is None or not region or not hasattr(self.octopus_api, "gas_rows"):
+            return False
+        now = self.clock.now()
+        key = [choice, region, today_local(now).isoformat()]
+        if self.gas_prices.get("key") == key or (self.gas_prices.get("tried") == key and now - self.gas_prices["tried_at"] < timedelta(hours=1)):
+            return False
+        _name, prefix, fixed = GAS_TARIFFS[choice]
+        start, end = now - timedelta(days=400), now + timedelta(days=2)
+        try:
+            product = await self.octopus_api.gas_product(prefix, fixed)
+            if not product:
+                raise LookupError("no such tariff on sale")
+            unit = await self.octopus_api.gas_rows(product, region, "standard-unit-rates", start, end)
+            standing = await self.octopus_api.gas_rows(product, region, "standing-charges", start, end)
+            if not unit:
+                raise LookupError("no prices published")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("gas prices unavailable, keeping the last ones: %s", exc)
+            self.gas_prices = {**self.gas_prices, "tried": key, "tried_at": now}
+            return False
+        self.gas_prices = {"key": key, "choice": choice, "product": product, "region": region, "region_guessed": guessed, "unit": unit, "standing": standing}
+        try:
+            self._gas_file().write_text(json.dumps(self.gas_prices))
+        except OSError as exc:
+            log.warning("could not keep gas prices: %s", exc)
+        self._memo.clear()
+        return True
+
+    def _gas_file(self):
+        return self.settings.data_dir / "gas_prices.json"
+
+    def gas_day(self, d: date) -> GasDay:
+        """What gas would have cost on *d* on the chosen tariff."""
+        if self.settings.gas_tariff == "own":
+            return GasDay(self.settings.gas_price_p_per_kwh, self.settings.gas_standing_charge_p_per_day, True)
+        if not self.gas_prices and self._gas_file().is_file():
+            try:
+                self.gas_prices = json.loads(self._gas_file().read_text())
+            except (OSError, ValueError):
+                self.gas_prices = {"unit": []}
+        unit = standing = None
+        if self.gas_prices.get("choice") == self.settings.gas_tariff:
+            fixed = GAS_TARIFFS[self.settings.gas_tariff][2]
+            unit, standing = value_on(self.gas_prices["unit"], d, fixed), value_on(self.gas_prices["standing"], d, fixed)
+        cap = cap_price(d)
+        return GasDay(unit if unit is not None else cap[0], standing if standing is not None else cap[1], unit is not None)
 
     def _energy_feed_warnings(self, s, now: datetime) -> list[str]:
         """The myVAILLANT integration only fetches energy on the schedule its owner chose, and the default is never."""
@@ -313,6 +380,7 @@ class Platform:
         """Read every provider once and persist. Failures are isolated per provider."""
         result: dict[str, Any] = {"at": self.clock.now().isoformat()}
         result["hourly"] = await self.sync_hourly()
+        await self.refresh_gas_prices()
         with session_scope(self.settings.database_url) as s:
             try:
                 meas = await self.telemetry.read_measurements()
@@ -1883,11 +1951,36 @@ class Platform:
             qs = {i.quality.value for i in ints}
             return "measured" if qs <= {"metered", "sensor"} else "simulated" if qs == {"simulated"} else "estimated" if qs else "unavailable"
 
-        hc, hk, hok = cost_of(heat_e)
-        dc, dk, dok = cost_of(dhw_e)
-        auxc, auxk, _ = cost_of(aux_h + aux_d)
+        # With a battery, much of what the heat pump uses was bought earlier and cheaper, so the grid price at
+        # that moment would overstate it, sometimes past the whole home's bill.
+        supply = None
+        if book and {Signal.BATTERY_CHARGE_KWH, Signal.BATTERY_DISCHARGE_KWH} <= {x.signal for x in getattr(self.telemetry, "mapping", [])}:
+            supply = self._home_supply(s, start, end, book, tariff_code)
+        hp_cost_of = cost_of
+        if supply is not None:
+            hp_hour: dict[datetime, float] = {}
+            for i in [*heat_e, *dhw_e, *aux_h, *aux_d]:
+                h = as_utc(i.start).replace(minute=0, second=0, microsecond=0)
+                hp_hour[h] = hp_hour.get(h, 0.0) + i.kwh
+
+            def hp_cost_of(ints) -> tuple[float, float, bool]:
+                total_c, kwh, complete = 0.0, 0.0, True
+                for i in ints:
+                    c, _eff, ok = book.cost_pence(i.start, i.end, i.kwh)
+                    h = as_utc(i.start).replace(minute=0, second=0, microsecond=0)
+                    share = supply.get(h)
+                    if share is not None and i.kwh > 0:
+                        c = blended_cost(i.kwh, c / i.kwh, hp_hour.get(h, i.kwh), share)
+                    total_c += c
+                    kwh += i.kwh
+                    complete = complete and ok
+                return round(total_c, 2), round(kwh, 3), complete
+
+        hc, hk, hok = hp_cost_of(heat_e)
+        dc, dk, dok = hp_cost_of(dhw_e)
+        auxc, auxk, _ = hp_cost_of(aux_h + aux_d)
         standby = [c["hp_standby"] for c in by_slot.values()]
-        sc_, sk, _ = cost_of(standby)
+        sc_, sk, _ = hp_cost_of(standby)
         gc, gk, gok = cost_of(grid_imp)
         # smart meter readings arrive a day or more late, so the import can cover fewer hours than the heat pump:
         # compare the two only over the hours both have
@@ -1943,31 +2036,44 @@ class Platform:
         eff = max(0.5, min(1.0, self.settings.boiler_efficiency))
         gas_kwh = heat_for_gas / eff
         on_oil = self.settings.comparison_fuel == "oil"
-        fuel_price = self.settings.oil_price_p_per_litre / OIL_KWH_PER_LITRE if on_oil else self.settings.gas_price_p_per_kwh
-        gas_unit_cost = gas_kwh * fuel_price
-        # A household on gas also pays a gas standing charge, for each day compared, in full. The
-        # electricity standing charge is paid either way, so it is on neither side.
-        gas_sc = None if on_oil else self.settings.gas_standing_charge_p_per_day  # oil has no standing charge
-        gas_days = len(set(sh_bal["ok_days"]) | set(hw_bal["ok_days"])) if heat_for_gas > 0 else 0
-        gas_sc_pence = (gas_sc or 0.0) * gas_days
+        # gas is priced day by day, because published prices change
+        heat_by_day: dict[date, float] = {}
+        for ints, ok in ((heat_th, set(sh_bal["ok_days"])), (dhw_th, set(hw_bal["ok_days"]))):
+            for d, k in per_day(ints).items():
+                if d in ok:
+                    heat_by_day[d] = heat_by_day.get(d, 0.0) + k
+        oil_price = self.settings.oil_price_p_per_litre / OIL_KWH_PER_LITRE
+        # every day compared pays the standing charge in full. The electricity one is paid either way, so it is on neither side.
+        used_days = sorted(set(sh_bal["ok_days"]) | set(hw_bal["ok_days"])) if heat_for_gas > 0 else []
+        gas_days = len(used_days)
+        prices = {} if on_oil else {d: self.gas_day(d) for d in (used_days or [today_local(self.clock.now())])}
+        gas_unit_cost = gas_kwh * oil_price if on_oil else sum(k / eff * prices[d].unit_p_per_kwh for d, k in heat_by_day.items())
+        fuel_price = oil_price if on_oil else (gas_unit_cost / gas_kwh if gas_kwh > 0 else next(iter(prices.values())).unit_p_per_kwh)
+        gas_sc_pence = 0.0 if on_oil else sum(prices[d].standing_p_per_day or 0.0 for d in used_days)
+        gas_sc = None if on_oil or all(x.standing_p_per_day is None for x in prices.values()) else (gas_sc_pence / gas_days if gas_days else next(iter(prices.values())).standing_p_per_day)
         gas_cost = round(gas_unit_cost + gas_sc_pence, 2)
+        own = self.settings.gas_tariff == "own"
+        published = own or all(x.published for x in prices.values())
+        tariff_name = None if on_oil else "your own price" if own else GAS_TARIFFS[self.settings.gas_tariff][0] if published else "Ofgem's price cap"
         # coverage: which days in the period have any data at all
         all_days = [start_day + timedelta(days=i) for i in range((end_day - start_day).days)]
         with_data = sorted({as_utc(i.start).astimezone(LONDON).date() for i in heat_e + dhw_e + grid_imp + heat_th if i.kwh > 0})
-        coverage = {"days": len(all_days), "days_with_data": len(with_data), "first_day_with_data": with_data[0].isoformat() if with_data else None}
+        hp_days = sorted({as_utc(i.start).astimezone(LONDON).date() for i in heat_e + dhw_e + heat_th + dhw_th if i.kwh > 0})
+        coverage = {"days": len(all_days), "days_with_data": len(with_data), "heat_pump_days": len(hp_days), "first_day_with_data": with_data[0].isoformat() if with_data else None}
         return {
             "coverage": coverage,
             "period": {"start": start.isoformat(), "end": end.isoformat()},
             "tariff_code": tariff_code,
             "gas_equivalent": {"kwh_gas": round(gas_kwh, 3), "cost_pence": gas_cost, "price_p_per_kwh": round(fuel_price, 3),
+                               "tariff": tariff_name, "region_guessed": bool(not on_oil and not own and published and self.gas_prices.get("region_guessed")),
                                "fuel": "oil" if on_oil else "gas", "litres": round(gas_kwh / OIL_KWH_PER_LITRE, 2) if on_oil else None,
                                "oil_price_p_per_litre": self.settings.oil_price_p_per_litre if on_oil else None,
                                "boiler_efficiency": eff, "saving_pence": round(gas_cost - cost_for_gas, 2),
-                               "days_used": sh_bal["days_ok"], "unit_cost_pence": round(gas_unit_cost, 2),
-                               "standing_charge_p_per_day": gas_sc, "standing_charge_included": bool(gas_sc), "standing_charge_pence": round(gas_sc_pence, 2),
+                               "days_used": gas_days, "unit_cost_pence": round(gas_unit_cost, 2),
+                               "standing_charge_p_per_day": round(gas_sc, 2) if gas_sc is not None else None, "standing_charge_included": bool(gas_sc), "standing_charge_pence": round(gas_sc_pence, 2),
                                "standing_charge_days": gas_days,
-                               "note": (f"Modelled what-if: the same delivered heat from {'an oil' if on_oil else 'a gas'} boiler at the configured efficiency and unit price, on days whose heat pump figures add up. "
-                                        + (f"Includes a gas standing charge of {gas_sc:g}p for each of the {gas_days} days compared. " if gas_sc else "" if on_oil else "Gas standing charge not included (not set on the Settings tab). ")
+                               "note": (f"Modelled what-if: the same delivered heat from {'an oil' if on_oil else 'a gas'} boiler at the boiler efficiency in Settings, on days whose heat pump figures add up. "
+                                        + (f"Gas is priced at {tariff_name}. Includes a gas standing charge of {round(gas_sc, 2):g}p for each of the {gas_days} days compared. " if gas_sc else "" if on_oil else "Gas standing charge not included (not set on the Settings tab). ")
                                         + "Your electricity standing charge is left out of both sides, because you pay it either way.")},
             "space_heating": {"kwh_electric": hk, "kwh_heat": heat_kwh_th, "kwh_env": sh_bal["kwh_env"], "cop": sh_bal["cop"],
                               "cost_pence": hc, "pence_per_kwh_heat": sh_bal["pence_per_kwh_heat"], "balance": {k: v for k, v in sh_bal.items() if k not in ("cop", "kwh_env", "pence_per_kwh_heat")},
@@ -1977,7 +2083,7 @@ class Platform:
                           "quality": q_of(dhw_e), "prices_complete": dok},
             "auxiliary": {"kwh_electric": auxk, "cost_pence": auxc, "quality": q_of(aux_h + aux_d)},
             "standby": {"kwh_electric": round(sk, 3), "cost_pence": sc_, "quality": "estimated"},
-            "heat_pump_total": {"kwh_electric": round(hk + dk + auxk + sk, 3), "cost_pence": round(hc + dc + auxc + sc_, 2)},
+            "heat_pump_total": {"kwh_electric": round(hk + dk + auxk + sk, 3), "cost_pence": round(hc + dc + auxc + sc_, 2), "battery_counted": supply is not None},
             "whole_home_import": {"kwh": gk, "cost_pence": gc, "quality": q_of(grid_imp), "prices_complete": gok, "source": import_source,
                                   "days_with_data": len(import_days), "last_day_with_data": import_days[-1].isoformat() if import_days else None,
                                   "heat_pump_kwh": hp_in_import,
@@ -1987,6 +2093,32 @@ class Platform:
             "standing_charge": {"pence": round(sc_pence, 2), "p_per_day": sc_per_day, "days": sc_days, "label": "Standing charge (fixed, per day)"},
             "reconciliation": recon,
         }
+
+    def _home_supply(self, s, start: datetime, end: datetime, book, tariff_code: str) -> dict[datetime, HourSupply]:
+        """Where the home's electricity came from in each hour, and what the battery's share had cost to buy."""
+        begin = start - timedelta(days=3)  # long enough to know what is in the battery when the period opens
+        early = build_rate_book([_ri(r) for r in repo.rates_for(s, tariff_code, begin, end)], tariff_code)
+
+        def hours(sig: Signal) -> dict[datetime, float]:
+            rows = [Measurement(signal=sig, ts=as_utc(r.ts), value=r.value, quality=Quality(r.quality), provenance=Provenance(r.provenance), source_ref=r.source_ref)
+                    for r in repo.measurements_for(s, self.property_id, sig.value, begin - timedelta(hours=1), end + timedelta(hours=1))]
+            out: dict[datetime, float] = {}
+            for i in counter_to_intervals(rows, sig.value):
+                h = as_utc(i.start).replace(minute=0, second=0, microsecond=0)
+                out[h] = out.get(h, 0.0) + i.kwh
+            return out
+
+        sun: dict[datetime, list[float]] = {}
+        for r in repo.measurements_for(s, self.property_id, Signal.PV_POWER.value, start, end):
+            if r.value is not None:
+                sun.setdefault(as_utc(r.ts).replace(minute=0, second=0, microsecond=0), []).append(r.value)
+
+        def price(h: datetime) -> float | None:
+            c, _e, ok = early.cost_pence(h, h + timedelta(hours=1), 1.0)
+            return c if ok else None
+
+        return home_supply(hours(Signal.GRID_IMPORT_KWH), hours(Signal.BATTERY_CHARGE_KWH), hours(Signal.BATTERY_DISCHARGE_KWH), hours(Signal.GRID_EXPORT_KWH),
+                           {h: sum(v) / len(v) for h, v in sun.items()}, price)
 
     def energy_costs(self, start_day: date, end_day: date) -> dict[str, Any]:
         with session_scope(self.settings.database_url) as s:

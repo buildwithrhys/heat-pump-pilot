@@ -17,7 +17,7 @@ from heat_pump_pilot.service.settings_store import SettingsError, SettingsStore
 
 def test_defaults_and_persistence(tmp_path: Path):
     st = SettingsStore.load(tmp_path)
-    assert st.values["gas_price_p_per_kwh"] == 6.24 and st.values["operating_mode"] == "monitor"
+    assert st.values["gas_price_p_per_kwh"] == 10.96 and st.values["gas_tariff"] == "flexible" and st.values["operating_mode"] == "monitor"
     s = Settings(data_mode=DataMode.SIMULATED)
     st.update({"gas_price_p_per_kwh": 7.5, "boiler_efficiency": 0.9}, s)
     assert s.gas_price_p_per_kwh == 7.5 and s.boiler_efficiency == 0.9
@@ -51,7 +51,7 @@ def test_migration_from_options_once(tmp_path: Path):
     st = SettingsStore.load(tmp_path, opts)
     assert {k: st.values[k] for k in ("operating_mode", "gas_price_p_per_kwh", "boiler_efficiency", "control_max_offset_c")} == {
         "operating_mode": "shadow", "gas_price_p_per_kwh": 5.5, "boiler_efficiency": 0.8, "control_max_offset_c": 1.5}
-    assert st.migrated_from_options
+    assert st.migrated_from_options and st.values["gas_tariff"] == "own"
     s = Settings(data_mode=DataMode.SIMULATED)
     st.update({"gas_price_p_per_kwh": 9.0}, s)
     again = SettingsStore.load(tmp_path, opts)
@@ -67,14 +67,14 @@ def test_api_settings_round_trip_and_gate(tmp_path: Path):
         d = c.get("/api/settings").json()
         assert d["values"]["operating_mode"] == "monitor" and d["gate"]["control_possible"] is False
         assert d["fields"]["boiler_efficiency"]["min"] == 0.5
-        r = c.put("/api/settings", json={"gas_price_p_per_kwh": 7.0, "operating_mode": "shadow"})
+        r = c.put("/api/settings", json={"gas_price_p_per_kwh": 7.0, "gas_tariff": "own", "operating_mode": "shadow"})
         assert r.status_code == 200 and r.json()["effective"]["operating_mode"] == "shadow"
         assert c.get("/api/health").json()["operating_mode"] == "shadow"
         assert c.put("/api/settings", json={"operating_mode": "balanced"}).status_code == 400  # gate off
         assert c.put("/api/settings", json={"boiler_efficiency": 3}).status_code == 400
         r = c.post("/api/settings/reset?key=gas_price_p_per_kwh")
-        assert r.json()["values"]["gas_price_p_per_kwh"] == 6.24
-        assert c.get("/api/overview").json()["today"]["gas_equivalent"]["price_p_per_kwh"] == 6.24
+        assert r.json()["values"]["gas_price_p_per_kwh"] == 10.96
+        assert c.get("/api/overview").json()["today"]["gas_equivalent"]["price_p_per_kwh"] == 10.96
 
 
 def test_addon_env_no_longer_carries_runtime_options():

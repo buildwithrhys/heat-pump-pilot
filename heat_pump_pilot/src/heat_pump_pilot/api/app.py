@@ -200,6 +200,8 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
         except SettingsError as exc:
             raise HTTPException(400, str(exc)) from exc
         p._memo.clear()
+        if "gas_tariff" in changes:
+            await p.refresh_gas_prices()
         if "control_enabled" in changes and p.settings.control_enabled != before_gate:
             with session_scope(p.settings.database_url) as s:
                 p.log_gate_change(s, p.settings.control_enabled, acknowledged, unmet)

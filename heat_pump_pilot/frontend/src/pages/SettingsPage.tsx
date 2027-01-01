@@ -11,7 +11,7 @@ const GROUPS: { key: "control" | "prices" | "comparisons" | "advanced"; title: s
 const ORDER: Record<string, string[]> = {
   control: ["control_enabled", "control_climate_entity", "control_dhw_entity", "operating_mode", "control_max_offset_c", "trial_mode"],
   prices: ["manual_rates", "manual_standing_charge_p_per_day"],
-  comparisons: ["comparison_fuel", "oil_price_p_per_litre", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw"],
+  comparisons: ["comparison_fuel", "oil_price_p_per_litre", "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw"],
   advanced: ["use_predbat", "publish_for_predbat", "design_outdoor_c"],
 };
 
@@ -122,6 +122,7 @@ export default function SettingsPage() {
         </div>
       );
     }
+    if (key === "gas_tariff" && doc.values.comparison_fuel === "oil") return null;
     if (f.type === "enum") {
       return (
         <div key={key} style={{ gridColumn: "1 / -1" }}>
@@ -144,7 +145,7 @@ export default function SettingsPage() {
       );
     }
     if (key === "oil_price_p_per_litre" && doc.values.comparison_fuel !== "oil") return null;
-    if ((key === "gas_price_p_per_kwh" || key === "gas_standing_charge_p_per_day") && doc.values.comparison_fuel === "oil") return null;
+    if ((key === "gas_price_p_per_kwh" || key === "gas_standing_charge_p_per_day") && (doc.values.comparison_fuel === "oil" || doc.values.gas_tariff !== "own")) return null;
     if (f.type === "text") {
       const save = () => { const raw = (draft[key] ?? "").trim(); if (raw !== String(doc.values[key] ?? "")) commit(key, raw || null); };
       return (

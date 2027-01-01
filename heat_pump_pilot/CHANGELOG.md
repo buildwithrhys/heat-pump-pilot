@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.2
+
+- **Real gas prices.** The gas comparison used a fixed 6.24p, well below what gas now costs. It now looks up the price Octopus published for your region on each day, standing charge included. Choose Flexible, Tracker, a 12 month fix or your own price on the Settings tab. No Octopus account is needed. If you had typed your own price, it is kept.
+- **Your battery counts.** The heat pump was charged at the grid price at that moment, even when it ran on electricity bought cheaply overnight. It now uses what the battery's electricity cost to buy.
+- **Home import by day is right.** Each half hour kept only its first few minutes, so daily figures were far too low. Totals over longer periods were not affected.
+- **You can see when days are missing.** Energy costs says how many days of the period have heat pump figures, and a day without them shows a dash instead of zero.
+
 ## 0.10.1
 
 - **You are told when myVAILLANT is not fetching energy figures.** The integration leaves this off unless you choose it, and without it Heat Pump Pilot has nothing to learn from. The Overview now says so, with the option to turn on. New installs see it too; before, it appeared only on System health and only after figures had arrived once.

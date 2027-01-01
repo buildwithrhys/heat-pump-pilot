@@ -286,21 +286,37 @@ def upsert_metered_intervals(session: Session, property_id: int, intervals: list
     if not intervals:
         return 0
     starts = [as_utc(a) for a, _, _ in intervals]
-    existing = {as_utc(t) for t in session.scalars(
-        select(m.EnergyConsumptionInterval.start).where(m.EnergyConsumptionInterval.property_id == property_id,
-                                                        m.EnergyConsumptionInterval.category == category,
-                                                        m.EnergyConsumptionInterval.start >= min(starts),
-                                                        m.EnergyConsumptionInterval.start <= max(starts))).all()}
+    existing = {as_utc(r.start): r for r in session.scalars(
+        select(m.EnergyConsumptionInterval).where(m.EnergyConsumptionInterval.property_id == property_id,
+                                                  m.EnergyConsumptionInterval.category == category,
+                                                  m.EnergyConsumptionInterval.start >= min(starts),
+                                                  m.EnergyConsumptionInterval.start <= max(starts))).all()}
     n = 0
     for a, b, kwh in intervals:
         a = as_utc(a)
         if a in existing:
+            # today's half-hours are first seen while they are still filling up, so the latest figure wins
+            if existing[a].kwh != kwh:
+                existing[a].kwh = kwh
+                n += 1
             continue
-        existing.add(a)
-        session.add(m.EnergyConsumptionInterval(property_id=property_id, category=category, start=a, end=as_utc(b), kwh=kwh,
-                                                quality="metered", provenance=provenance, allocation_method="smart_meter"))
+        row = m.EnergyConsumptionInterval(property_id=property_id, category=category, start=a, end=as_utc(b), kwh=kwh,
+                                          quality="metered", provenance=provenance, allocation_method="smart_meter")
+        existing[a] = row
+        session.add(row)
         n += 1
     return n
+
+
+def drop_part_filled_intervals(session: Session, property_id: int) -> int:
+    """Once per home: forget the half-hourly meter figures stored before 0.10.2, which kept the first few minutes
+    of each half-hour as if they were all of it. The meter's running total covers the same days correctly."""
+    prop = session.get(m.Property, property_id)
+    if (prop.extra or {}).get("metered_intervals_final"):
+        return 0
+    prop.extra = {**(prop.extra or {}), "metered_intervals_final": True}
+    return session.execute(delete(m.EnergyConsumptionInterval).where(
+        m.EnergyConsumptionInterval.property_id == property_id, m.EnergyConsumptionInterval.category == "grid_import_metered")).rowcount
 
 
 def metered_intervals_for(session: Session, property_id: int, start: datetime, end: datetime, category: str = "grid_import_metered"):

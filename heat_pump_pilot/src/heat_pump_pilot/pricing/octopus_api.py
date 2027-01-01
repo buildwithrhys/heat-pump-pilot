@@ -73,6 +73,36 @@ class OctopusAPI:
                 url = url[len(BASE):]
         return out
 
+    async def gas_product(self, prefix: str, fixed: bool) -> str | None:
+        """The newest product on sale to homes whose code starts with *prefix*, such as OE-FIX-12M-."""
+        url: str | None = f"/products/?is_variable={'false' if fixed else 'true'}&is_business=false&brand=OCTOPUS_ENERGY"
+        found: list[tuple[str, str]] = []
+        while url:
+            r = await self._http.get(url)
+            r.raise_for_status()
+            doc = r.json()
+            # the rest of the code must be a date (26-12-16), so VAR- does not match other families
+            found += [(p.get("available_from") or "", p["code"]) for p in doc.get("results", [])
+                      if p.get("code", "").startswith(prefix) and p["code"][len(prefix):].replace("-", "").isdigit() and p.get("direction", "IMPORT") == "IMPORT"]
+            url = doc.get("next")
+            if url and url.startswith(BASE):
+                url = url[len(BASE):]
+        return max(found)[1] if found else None
+
+    async def gas_rows(self, product: str, region: str, what: str, start: datetime, end: datetime) -> list[dict[str, Any]]:
+        """Published gas prices, *what* being standard-unit-rates or standing-charges. Empty when there are none."""
+        url: str | None = f"/products/{product}/gas-tariffs/G-1R-{product}-{region}/{what}/?period_from={_z(start)}&period_to={_z(end)}&page_size=1500"
+        out: list[dict[str, Any]] = []
+        while url:
+            r = await self._http.get(url)
+            r.raise_for_status()
+            doc = r.json()
+            out += doc.get("results", [])
+            url = doc.get("next")
+            if url and url.startswith(BASE):
+                url = url[len(BASE):]
+        return out
+
     async def standing_charge(self, product_code: str, region: str) -> float | None:
         tariff = f"E-1R-{product_code}-{region}"
         r = await self._http.get(f"/products/{product_code}/electricity-tariffs/{tariff}/standing-charges/?page_size=1")

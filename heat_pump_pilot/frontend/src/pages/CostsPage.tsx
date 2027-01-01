@@ -7,6 +7,7 @@ import { EnergyFlow } from "./flow";
 
 /** A day with no readings at all shows dashes rather than zeros. */
 const hasData = (d: DailyRow) => d.space_heating.kwh_electric > 0 || d.hot_water.kwh_electric > 0 || (d.space_heating.kwh_heat ?? 0) > 0 || d.whole_home_import.kwh > 0;
+const hpData = (d: DailyRow) => d.space_heating.kwh_electric > 0 || d.hot_water.kwh_electric > 0 || (d.space_heating.kwh_heat ?? 0) > 0;
 const dash = (v: number | null | undefined, fmt: (v: number) => string, ok: boolean) => (ok && v != null ? fmt(v) : "–");
 
 /** "Wed 8 Oct" from an ISO date, UK style. */
@@ -79,10 +80,13 @@ export default function CostsPage() {
       {(s.space_heating.balance?.days_flagged.length ?? 0) > 0 && (
         <p className="sources-line">Efficiency and heat figures leave out {s.space_heating.balance!.days_flagged.length} {s.space_heating.balance!.days_flagged.length === 1 ? "day" : "days"} whose heat pump figures do not add up ({s.space_heating.balance!.days_flagged.map((f) => ukDate(f.date)).join(", ")}).<Term k="balance_check" /></p>
       )}
+      {s.coverage?.heat_pump_days != null && s.coverage.heat_pump_days > 0 && s.coverage.heat_pump_days < s.coverage.days && (
+        <p className="note warn">Your heat pump has figures for only {s.coverage.heat_pump_days} of these {s.coverage.days} days, so the heating, hot water and {s.gas_equivalent.fuel ?? "gas"} figures below are for {s.coverage.heat_pump_days === 1 ? "that day" : `those ${s.coverage.heat_pump_days} days`}. Whole home import covers {s.whole_home_import.days_with_data ?? s.coverage.days}.</p>
+      )}
       <div className="grid six">
         <div className="card"><h3>Space heating</h3><div className="big">{pounds(s.space_heating.cost_pence)}</div><div className="sub">{num(s.space_heating.kwh_electric, 1, " kWh")} of electricity became {num(s.space_heating.kwh_heat, 1, " kWh")} of heat · {s.space_heating.cop != null ? <>COP {num(s.space_heating.cop, 2)}</> : "efficiency not shown: figures do not add up"}<Term k={s.space_heating.cop != null ? "cop" : "balance_check"} /></div></div>
         <div className="card"><h3>Hot water</h3><div className="big">{pounds(s.hot_water.cost_pence)}</div><div className="sub">{num(s.hot_water.kwh_electric, 1, " kWh")} of electricity became {num(s.hot_water.kwh_heat, 1, " kWh")} of heat · {s.hot_water.cop != null ? <>COP {num(s.hot_water.cop, 2)}</> : "efficiency not shown: figures do not add up"}<Term k={s.hot_water.cop != null ? "cop" : "balance_check"} /></div></div>
-        <div className="card"><h3>Heat pump total</h3><div className="big">{pounds(s.heat_pump_total.cost_pence)}</div><div className="sub">{num(s.heat_pump_total.kwh_electric, 1, " kWh")} including backup heater {num(s.auxiliary.kwh_electric, 2, " kWh")} and standby {num(s.standby.kwh_electric, 2, " kWh")}<span className="tag" title={tip("modelled")}>standby modelled</span></div></div>
+        <div className="card"><h3>Heat pump total</h3><div className="big">{pounds(s.heat_pump_total.cost_pence)}</div><div className="sub">{num(s.heat_pump_total.kwh_electric, 1, " kWh")} including backup heater {num(s.auxiliary.kwh_electric, 2, " kWh")} and standby {num(s.standby.kwh_electric, 2, " kWh")}<span className="tag" title={tip("modelled")}>standby modelled</span>{s.heat_pump_total.battery_counted ? <> · counts the cheaper electricity in your battery<Term k="battery_counted" /></> : null}</div></div>
         <div className="card"><h3>Cost of heat<Term k="useful_heat_cost" /></h3><div className="big">{s.space_heating.pence_per_kwh_heat != null ? `${s.space_heating.pence_per_kwh_heat.toFixed(1)}p` : "–"}</div><div className="sub">per kWh of heat into the house, space heating; hot water {s.hot_water.pence_per_kwh_heat != null ? `${s.hot_water.pence_per_kwh_heat.toFixed(1)}p` : "–"}</div></div>
         {s.whole_home_import.plausible === false ? (
           <div className="card urgent"><h3>Whole home import</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>Data looks wrong</div><div className="sub">{num(s.whole_home_import.kwh, 0, " kWh")} is above the {num(s.whole_home_import.limit_kwh, 0, " kWh")} bound for this period. <button type="button" className="linkish" onClick={() => goToTab("System health")}>See System health</button></div></div>
@@ -127,12 +131,12 @@ export default function CostsPage() {
             ) : (
               <tr key={d.date}>
                 <td style={{ whiteSpace: "nowrap" }}>{d.label && d.days && (d.days + (d.days_without_data ?? 0)) > 1 ? `${d.label} (${d.days} ${d.days === 1 ? "day" : "days"} with data)` : ukDate(d.date)}{d.space_heating.prices_complete === false && (d.space_heating.kwh_electric > 0) ? <span className="tag bad" title={tip("prices_incomplete")}>some prices missing</span> : null}{(d.space_heating.balance && d.space_heating.balance.status !== "ok" && d.space_heating.kwh_electric > 0.2) || d.hot_water.balance?.status === "inconsistent" ? <span className="tag" title={tip("balance_check")}>figures do not add up</span> : null}</td>
-                <td className="num">{dash(d.space_heating.kwh_electric, (v) => num(v, 1), hasData(d))}</td>
-                <td className="num">{dash(d.space_heating.kwh_heat, (v) => num(v, 1), hasData(d))}</td>
+                <td className="num">{dash(d.space_heating.kwh_electric, (v) => num(v, 1), hpData(d))}</td>
+                <td className="num">{dash(d.space_heating.kwh_heat, (v) => num(v, 1), hpData(d))}</td>
                 <td className="num">{num(d.space_heating.cop, 2)}</td>
-                <td className="num">{dash(d.space_heating.cost_pence, pounds, hasData(d) && d.space_heating.prices_complete !== false)}</td>
-                <td className="num">{dash(d.hot_water.cost_pence, pounds, hasData(d) && d.hot_water.prices_complete !== false)}</td>
-                <td className="num">{dash(d.heat_pump_total.cost_pence, pounds, hasData(d) && d.space_heating.prices_complete !== false)}</td>
+                <td className="num">{dash(d.space_heating.cost_pence, pounds, hpData(d) && d.space_heating.prices_complete !== false)}</td>
+                <td className="num">{dash(d.hot_water.cost_pence, pounds, hpData(d) && d.hot_water.prices_complete !== false)}</td>
+                <td className="num">{dash(d.heat_pump_total.cost_pence, pounds, hpData(d) && d.space_heating.prices_complete !== false)}</td>
                 <td className="num">{d.whole_home_import.plausible === false ? <span className="err" title="Data looks wrong, see System health">wrong</span> : dash(d.whole_home_import.cost_pence, pounds, hasData(d) && d.whole_home_import.kwh > 0)}</td>
               </tr>
             ))}

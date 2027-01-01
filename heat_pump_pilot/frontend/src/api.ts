@@ -75,6 +75,10 @@ export interface GasEquivalent {
   price_p_per_kwh: number;
   boiler_efficiency: number;
   saving_pence: number;
+  /** whose price was used: a tariff's name, "your own price", or Ofgem's cap while none could be fetched */
+  tariff?: string | null;
+  region_guessed?: boolean;
+  days_used?: number;
   note: string;
   fuel?: "gas" | "oil";
   litres?: number | null;
@@ -89,11 +93,11 @@ export interface GasEquivalent {
 /** Small print for the gas comparison: whether the gas standing charge is in it. */
 export const gasStandingLine = (g: GasEquivalent) =>
   g.fuel === "oil" ? "no standing charge on oil" : g.standing_charge_included
-    ? `includes gas standing charge ${g.standing_charge_p_per_day}p/day${g.standing_charge_days && g.standing_charge_days > 1 ? ` × ${g.standing_charge_days} days` : ""}`
-    : "gas standing charge not included (not set in Settings)";
+    ? `plus ${g.standing_charge_p_per_day?.toFixed(2)}p a day standing charge`
+    : "no gas standing charge included (not set in Settings)";
 
-/** The price the comparison used, in the unit that fuel is sold in. */
-export const fuelPrice = (g: GasEquivalent) => (g.fuel === "oil" ? `${g.oil_price_p_per_litre}p per litre` : `${g.price_p_per_kwh}p`);
+/** The price the comparison used, in the unit that fuel is sold in, and whose price it is. */
+export const fuelPrice = (g: GasEquivalent) => (g.fuel === "oil" ? `${g.oil_price_p_per_litre}p per litre` : `${g.price_p_per_kwh.toFixed(2)}p${g.tariff ? ` (${g.tariff}${g.region_guessed ? ", region estimated" : ""})` : ""}`);
 /** How much fuel the boiler would have burned. */
 export const fuelUsed = (g: GasEquivalent) => (g.fuel === "oil" ? `${(g.litres ?? 0).toFixed(0)} litres of oil` : `${g.kwh_gas.toFixed(0)} kWh of gas`);
 
@@ -101,14 +105,14 @@ export interface StandingChargeLine { pence: number; p_per_day: number | null; d
 
 export interface Costs {
   period: { start: string; end: string };
-  coverage?: { days: number; days_with_data: number; first_day_with_data: string | null };
+  coverage?: { days: number; heat_pump_days?: number; days_with_data: number; first_day_with_data: string | null };
   tariff_code: string | null;
   gas_equivalent: GasEquivalent;
   space_heating: CostBlock;
   hot_water: CostBlock;
   auxiliary: CostBlock;
   standby: CostBlock;
-  heat_pump_total: { kwh_electric: number; cost_pence: number };
+  heat_pump_total: { kwh_electric: number; cost_pence: number; battery_counted?: boolean };
   whole_home_import: { kwh: number; cost_pence: number; quality: string; prices_complete: boolean; source?: string; plausible?: boolean; limit_kwh?: number; days_with_data?: number; last_day_with_data?: string | null; heat_pump_kwh?: number };
   standing_charge_pence: number;
   standing_charge?: StandingChargeLine;
@@ -401,7 +405,7 @@ export interface DailyRow {
   days?: number;
   space_heating: CostBlock;
   hot_water: CostBlock;
-  heat_pump_total: { kwh_electric: number; cost_pence: number };
+  heat_pump_total: { kwh_electric: number; cost_pence: number; battery_counted?: boolean };
   whole_home_import: { kwh: number; cost_pence: number; plausible?: boolean };
   standing_charge_pence: number;
   gas_equivalent: GasEquivalent;

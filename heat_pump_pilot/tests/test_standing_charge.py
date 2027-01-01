@@ -73,6 +73,7 @@ def _day_costs(p, day):
 
 def test_gas_standing_charge_zero_or_unset_changes_nothing(tmp_path):
     settings, p = _platform(tmp_path)
+    settings.gas_tariff = "own"
     day = (p.clock.now().astimezone(LONDON) - timedelta(days=2)).date()
     unset = _day_costs(p, day)["gas_equivalent"]
     settings.gas_standing_charge_p_per_day = 0.0
@@ -84,6 +85,7 @@ def test_gas_standing_charge_zero_or_unset_changes_nothing(tmp_path):
 
 def test_gas_standing_charge_adds_30p_per_day_to_the_gas_side_only(tmp_path):
     settings, p = _platform(tmp_path)
+    settings.gas_tariff = "own"
     day = (p.clock.now().astimezone(LONDON) - timedelta(days=2)).date()
     base = _day_costs(p, day)
     assert base["gas_equivalent"]["days_used"] == 1, "the simulated day's heat pump figures add up"

@@ -46,8 +46,16 @@ FIELDS: dict[str, dict[str, Any]] = {
                         "group": "comparisons", "label": "Compare the heat pump with", "help": "Which boiler the \"same heat\" comparison uses."},
     "oil_price_p_per_litre": {"type": "number", "default": 70.0, "min": 0.0, "max": 300.0, "step": 0.1, "unit": "p/litre", "group": "comparisons",
                               "label": "Heating oil price", "help": "Used only when comparing with oil. Enter what you paid per litre at your last delivery, including VAT; 70p is only a starting figure. One litre is counted as 10.35 kWh."},
-    "gas_price_p_per_kwh": {"type": "number", "default": 6.24, "min": 0.0, "max": 50.0, "step": 0.01, "unit": "p/kWh", "group": "comparisons",
-                            "label": "Gas unit price", "help": "Used only for the \"same heat on gas\" comparison. Your gas unit rate including VAT."},
+    "gas_tariff": {"type": "enum", "default": "flexible", "choices": ["flexible", "tracker", "fixed", "own"],
+                   "labels": {"flexible": "Flexible Octopus", "tracker": "Octopus Tracker", "fixed": "Octopus 12M Fixed", "own": "My own price"},
+                   "lines": {"flexible": "Follows Ofgem's price cap, so close to what most homes pay. Pick this if you have no gas supply.",
+                             "tracker": "A price that changes daily with the wholesale market.",
+                             "fixed": "The one-year fixed deal on sale now, at today's price for every day.",
+                             "own": "Type the price from your own gas bill, with any supplier."},
+                   "group": "comparisons", "label": "Gas tariff",
+                   "help": "The gas price the \"same heat on gas\" comparison uses. Octopus publishes these for your region, and Heat Pump Pilot looks them up each day, standing charge included."},
+    "gas_price_p_per_kwh": {"type": "number", "default": 10.96, "min": 0.0, "max": 50.0, "step": 0.01, "unit": "p/kWh", "group": "comparisons",
+                            "label": "Gas unit price", "help": "The unit rate on your gas bill, including VAT. Used for every day compared."},
     "boiler_efficiency": {"type": "number", "default": 0.85, "min": 0.5, "max": 1.0, "step": 0.01, "unit": "", "group": "comparisons",
                           "label": "Boiler efficiency", "help": "Seasonal efficiency the comparison assumes. 0.85 suits a modern condensing boiler; older ones are nearer 0.75."},
     "control_dhw_entity": {"type": "entity", "default": None, "optional": True, "group": "control", "label": "Hot water entity (optional)",
@@ -75,11 +83,14 @@ FIELDS: dict[str, dict[str, Any]] = {
 }
 OPTION_KEYS = ("control_enabled", "control_climate_entity", "control_dhw_entity", "trial_mode", "operating_mode", "control_max_offset_c",
                "manual_rates", "manual_standing_charge_p_per_day", "comparison_fuel", "oil_price_p_per_litre",
-               "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw",
+               "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw",
                "design_outdoor_c", "use_predbat", "publish_for_predbat")
 # keys that older releases held in the Supervisor options file
 MIGRATED_FROM_OPTIONS = ("operating_mode", "gas_price_p_per_kwh", "boiler_efficiency", "control_max_offset_c",
                          "control_enabled", "control_climate_entity")
+
+
+OLD_DEFAULT_GAS_PRICE = 6.24
 
 
 class SettingsError(ValueError):
@@ -153,6 +164,11 @@ class SettingsStore:
                     if k in doc:
                         values[k] = validate(k, doc[k])
                 migrated = bool(doc.get("migrated_from_options", False))
+                if "gas_tariff" not in doc:  # before 0.10.2 there was only a typed price, 6.24p unless changed
+                    if doc.get("gas_price_p_per_kwh") in (None, OLD_DEFAULT_GAS_PRICE):
+                        values["gas_price_p_per_kwh"] = FIELDS["gas_price_p_per_kwh"]["default"]
+                    else:
+                        values["gas_tariff"] = "own"
             except Exception as exc:  # noqa: BLE001
                 log.warning("settings.json unreadable (%s); using defaults", exc)
         store = cls(path, values, migrated)
@@ -168,8 +184,12 @@ class SettingsStore:
             opts = {}
         for k in MIGRATED_FROM_OPTIONS:
             if k in opts and opts[k] not in (None, ""):
+                if k == "gas_price_p_per_kwh" and opts[k] == OLD_DEFAULT_GAS_PRICE:
+                    continue
                 try:
                     self.values[k] = validate(k, opts[k])
+                    if k == "gas_price_p_per_kwh":
+                        self.values["gas_tariff"] = "own"
                     log.info("migrated add-on option %s=%r into settings.json", k, opts[k])
                 except SettingsError as exc:
                     log.warning("could not migrate add-on option %s=%r: %s", k, opts[k], exc)
@@ -187,6 +207,7 @@ class SettingsStore:
         settings.control_dhw_entity = self.values.get("control_dhw_entity")
         settings.trial_mode = bool(self.values.get("trial_mode", False))
         settings.operating_mode = OperatingMode(self.values["operating_mode"])
+        settings.gas_tariff = str(self.values.get("gas_tariff") or "flexible")
         settings.gas_price_p_per_kwh = float(self.values["gas_price_p_per_kwh"])
         settings.boiler_efficiency = float(self.values["boiler_efficiency"])
         settings.gas_standing_charge_p_per_day = self.values.get("gas_standing_charge_p_per_day")
