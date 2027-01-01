@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- **Fixed: your thermostat could be left at the wrong temperature.** If Home Assistant took a few minutes to show a change Heat Pump Pilot had made, it mistook the old reading for someone changing the thermostat by hand, stood back, and left its own raised or lowered target in place. The same could happen to the hot water target. **If you use control, check that your thermostat and hot water are set where you want them after updating.**
+
 ## 0.12.0
 
 - **It can now adjust your heating curve.** Raising the thermostat does little if the radiators are already as warm as the curve allows. Heat Pump Pilot now raises the curve a little when electricity is cheap and lowers it while the house runs on stored heat. **If you have already allowed control, this starts by itself** once it has learned how your radiators respond, about 12 hours of steady heating. To change only the thermostat, turn off "Adjust the heating curve" on the Settings tab. If you have not allowed control, nothing is changed.

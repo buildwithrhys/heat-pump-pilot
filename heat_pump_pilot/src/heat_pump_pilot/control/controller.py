@@ -97,6 +97,8 @@ class Controller:
     curve: dict[str, Any] | None = None
     curve_restored: dict[str, Any] | None = None  # {"entity", "own", "at"} after putting it back
     _curve_wanted: tuple[dict[str, Any], float] | None = None
+    # per thermostat, the last target sent: {"to", "was", "at"}. Home Assistant can show the old one for minutes.
+    sent: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self._load()
@@ -115,6 +117,7 @@ class Controller:
             log.error("could not read %s: %s", self._hold_path, exc)
             return
         self.curve, self.curve_restored = saved.get("curve"), saved.get("curve_restored")
+        self.sent = saved.get("sent") or {}
         room = saved.get("room")
         if room and room.get("entity") == self.settings.control_climate_entity:
             self.holding, self.baseline_setpoint_c, self.last_commanded_c = True, room["own"], room["commanded"]
@@ -127,10 +130,28 @@ class Controller:
         self._hold_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._hold_path.with_suffix(".tmp")
         with open(tmp, "w") as f:
-            json.dump({"room": room, "curve": self.curve, "curve_restored": self.curve_restored}, f)
+            json.dump({"room": room, "curve": self.curve, "curve_restored": self.curve_restored, "sent": self.sent}, f)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self._hold_path)
+
+    async def _send(self, entity: str, target: float, was: list[float | None], now: datetime) -> None:
+        await self.adapter.set_target(entity, target)
+        self.sent[entity] = {"to": target, "was": [w for w in was if w is not None], "at": now.isoformat()}
+
+    def _seen(self, entity: str, live: float | None, now: datetime) -> float | None:
+        """The target as it really stands. A change just sent counts as made while Home Assistant still shows the old
+        value, so a slow reading is never taken for a person at the thermostat, nor our own target for theirs."""
+        sent = self.sent.get(entity)
+        if live is None or sent is None or now - datetime.fromisoformat(sent["at"]) >= CURVE_SETTLE:
+            return live
+        return sent["to"] if any(abs(live - w) < 0.05 for w in sent["was"]) else live
+
+    def own_setpoint(self, live: float | None, now: datetime) -> float | None:
+        """The target the home chose, whatever the thermostat shows while Heat Pump Pilot has moved it or just put it back."""
+        if self.holding and self.baseline_setpoint_c is not None:
+            return self.baseline_setpoint_c
+        return self._seen(self.settings.control_climate_entity, live, now)
 
     @staticmethod
     def trial_day_is_baseline(now: datetime) -> bool:
@@ -185,9 +206,10 @@ class Controller:
             return await self._release_if_holding(s, now, f"blocked: {why}", "off")
         entity = self.settings.control_climate_entity
         try:
-            current, _info = await self.adapter.current_target(entity)
+            live, _info = await self.adapter.current_target(entity)
         except Exception as exc:  # noqa: BLE001
             return self._log(s, now, ControlDecision(False, "failed", f"could not read {entity}: {exc}"), entity)
+        current = self._seen(entity, live, now)
         if self.holding and current is not None and self.last_change_at is None and self.baseline_setpoint_c is not None and \
                 self.last_commanded_c is not None and abs(current - self.baseline_setpoint_c) < 0.05:
             self.holding, self.last_commanded_c = False, None  # after a restart: the change saved on disk never reached the thermostat
@@ -195,6 +217,12 @@ class Controller:
         if self.holding and self.last_commanded_c is not None and current is not None and abs(current - self.last_commanded_c) > 0.05:
             self.override_until = now + timedelta(hours=self.settings.control_override_hours)
             self.holding = False
+            if self.baseline_setpoint_c is not None and abs(current - self.baseline_setpoint_c) < 0.05:
+                # back at the home's own target, or our change never showed: send it once more, in case ours is still on its way
+                try:
+                    await self._send(entity, self.baseline_setpoint_c, [self.last_commanded_c], now)
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("could not confirm the target on %s: %s", entity, exc)
             self.baseline_setpoint_c = current
             self.last_commanded_c = None
             return self._log(s, now, ControlDecision(False, "released", f"manual change detected (target {current} °C); backing off for {self.settings.control_override_hours:g} h", previous_c=current, waiting_for="override"), entity)
@@ -240,7 +268,7 @@ class Controller:
         self.holding, self.last_commanded_c = target != base, target
         self._save()
         try:
-            await self.adapter.set_target(entity, target)
+            await self._send(entity, target, [live, current], now)
         except Exception as exc:  # noqa: BLE001
             self.holding, self.last_commanded_c = before
             return self._log(s, now, ControlDecision(False, "failed", f"write to {entity} failed: {exc}", target_c=target, previous_c=current, mode=mode), entity)
@@ -363,7 +391,8 @@ class Controller:
         if not entity:
             return
         wanted = self._dhw_action_now(plan, now)
-        current, _ = await self.adapter.current_target(entity)
+        live, _ = await self.adapter.current_target(entity)
+        current = self._seen(entity, live, now)
         if self.dhw_holding and self.dhw_baseline_c is not None and current is not None and self.dhw_last_change_at and \
                 abs(current - (self.dhw_baseline_c + self.settings.control_dhw_boost_c)) > 0.05:
             self.dhw_holding = False  # someone changed it; leave it alone
@@ -376,7 +405,7 @@ class Controller:
             if self.dhw_last_change_at and now - self.dhw_last_change_at < timedelta(minutes=25):
                 return
             target = round(current + self.settings.control_dhw_boost_c, 1)
-            await self.adapter.set_target(entity, target)
+            await self._send(entity, target, [live, current], now)
             self.dhw_baseline_c, self.dhw_holding, self.dhw_last_change_at = current, True, now
             self._log(s, now, ControlDecision(True, "holding", f"raised hot water target on {entity} to {target} °C for the planned reheat (was {current} °C)", target_c=target, previous_c=current, mode="heat_hot_water"), entity)
         elif not wanted and self.dhw_holding:
@@ -387,7 +416,7 @@ class Controller:
         if not (self.dhw_holding and entity and self.dhw_baseline_c is not None):
             return
         try:
-            await self.adapter.set_target(entity, self.dhw_baseline_c)
+            await self._send(entity, self.dhw_baseline_c, [self.dhw_baseline_c + self.settings.control_dhw_boost_c], now)
             self._log(s, now, ControlDecision(True, "released", f"{reason}; hot water target restored to {self.dhw_baseline_c} °C", target_c=self.dhw_baseline_c), entity)
         except Exception as exc:  # noqa: BLE001
             self._log(s, now, ControlDecision(False, "failed", f"{reason}; restoring hot water target failed: {exc}"), entity)
@@ -399,7 +428,7 @@ class Controller:
         if not self.holding or self.baseline_setpoint_c is None or not entity:
             return self._log(s, now, ControlDecision(False, "blocked" if reason.startswith("blocked") else "idle", reason, waiting_for=waiting_for), entity, quiet=True)
         try:
-            await self.adapter.set_target(entity, self.baseline_setpoint_c)
+            await self._send(entity, self.baseline_setpoint_c, [self.last_commanded_c], now)
             d = ControlDecision(True, "released", f"{reason}; restored occupant setpoint {self.baseline_setpoint_c} °C", target_c=self.baseline_setpoint_c, previous_c=self.last_commanded_c)
         except Exception as exc:  # noqa: BLE001
             d = ControlDecision(False, "failed", f"{reason}; restoring {self.baseline_setpoint_c} °C failed, will try again: {exc}", target_c=self.baseline_setpoint_c, waiting_for=waiting_for)

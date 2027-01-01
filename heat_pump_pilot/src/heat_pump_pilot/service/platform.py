@@ -1773,7 +1773,7 @@ class Platform:
             return plan
         prop = s.get(m.Property, self.property_id)
         # while Heat Pump Pilot has moved the target, the reading is its own number, not the person's
-        own_target = self.controller.baseline_setpoint_c if self.controller is not None and self.controller.holding else None
+        own_target = self.controller.own_setpoint(value(Signal.INDOOR_SETPOINT), now) if self.controller is not None else None
         setpoint = own_target or value(Signal.INDOOR_SETPOINT) or (prop.preferred_temp_c if prop else 21.0)
         tolerance = prop.comfort_tolerance_c if prop else 1.0
         fc_sorted = sorted(forecast)

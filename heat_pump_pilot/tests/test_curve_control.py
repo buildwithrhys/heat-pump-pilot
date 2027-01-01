@@ -262,3 +262,41 @@ def test_never_warms_the_house_above_target_at_the_dearest_price():
     for t0, out in ((20.8, 3.0), (20.6, 13.0)):
         r = optimise(heavy_house(cheap_nights, t_in0=t0, setpoint_c=21.0, t_out=[out] * 96, capacity_kwh_per_k=6.9))
         assert all(s["rate_p"] < 10 for s in r["slots"] if s["mode"] == "boost")
+
+
+def test_a_slow_thermostat_reading_does_not_leave_the_boosted_target_behind(home):
+    """1 January 2027: 22 was raised to 23.5, Home Assistant went on showing 22, and that was taken for a change by hand."""
+    settings, c, adapter = home
+    boost = plan(0.4, "boost")
+    del boost["curve"]
+    step(c, settings, boost, indoor=21.5)
+    sent = adapter.targets["climate.zone"]
+    assert sent > 22.0
+    adapter.targets["climate.zone"] = 22.0  # still the old reading
+    step(c, settings, boost, now=NOW + timedelta(minutes=5), indoor=21.5)
+    assert c.holding and c.override_until is None and c.own_setpoint(22.0, NOW) == 22.0
+    adapter.targets["climate.zone"] = sent  # shown at last
+    t = NOW + timedelta(minutes=30)
+    step(c, settings, plan(0.4, "hold", t), now=t, indoor=21.5)
+    assert adapter.targets["climate.zone"] == 22.0 and not c.holding
+    adapter.targets["climate.zone"] = sent  # and the raised value lingers after it was put back
+    step(c, settings, plan(0.4, "hold", t), now=t + timedelta(minutes=5), indoor=21.5)
+    assert c.baseline_setpoint_c == 22.0 and c.own_setpoint(sent, t + timedelta(minutes=5)) == 22.0
+    again = Controller(settings, adapter, property_id=c.property_id)
+    assert again.own_setpoint(sent, t + timedelta(minutes=5)) == 22.0  # also after a restart
+
+
+def test_a_person_turning_it_up_is_still_obeyed_at_once(home):
+    settings, c, adapter = home
+    step(c, settings, plan(0.4, "coast"), indoor=22.0)
+    adapter.targets["climate.zone"] = 19.0
+    step(c, settings, plan(0.4, "coast"), now=NOW + timedelta(minutes=5), indoor=22.0)
+    assert c.override_until and not c.holding and adapter.targets["climate.zone"] == 19.0
+
+
+def test_a_change_that_never_arrives_ends_at_the_homes_own_target(home):
+    settings, c, adapter = home
+    step(c, settings, plan(0.4, "coast"), indoor=22.0)
+    adapter.targets["climate.zone"] = 22.0
+    step(c, settings, plan(0.4, "coast"), now=NOW + timedelta(minutes=25), indoor=22.0)
+    assert not c.holding and adapter.calls[-1] == ("climate.zone", 22.0)
