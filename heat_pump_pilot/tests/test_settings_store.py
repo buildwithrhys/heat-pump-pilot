@@ -83,3 +83,15 @@ def test_addon_env_no_longer_carries_runtime_options():
     env = env_from_options({"operating_mode": "shadow", "gas_price_p_per_kwh": 5.5, "control_enabled": True, "control_climate_entity": "climate.x"}, "tok")
     assert "HEAT_PUMP_PILOT_OPERATING_MODE" not in env and "HEAT_PUMP_PILOT_GAS_PRICE_P_PER_KWH" not in env
     assert "HEAT_PUMP_PILOT_CONTROL_ENABLED" not in env and env["HEAT_PUMP_PILOT_DATA_MODE"] == "home_assistant"
+
+
+@pytest.mark.parametrize("old, design, kw", [
+    ({"survey_heat_loss_kw": 6.56, "survey_outdoor_c": -3.6}, -3.6, 6.56),
+    ({"survey_heat_loss_kw": 6.56, "survey_outdoor_c": -3.6, "design_outdoor_c": -3.6}, -3.6, 6.56),
+    ({"survey_heat_loss_kw": 7.2, "survey_outdoor_c": -3, "design_outdoor_c": -5}, -5, 7.8),
+    ({"survey_heat_loss_kw": 6.0, "design_outdoor_c": -2}, -2, 6.0),
+])
+def test_two_outdoor_temperatures_become_one(tmp_path, old, design, kw):
+    (tmp_path / "settings.json").write_text(json.dumps({**old, "gas_tariff": "flexible"}))
+    v = SettingsStore.load(tmp_path).values
+    assert (v["design_outdoor_c"], v["survey_heat_loss_kw"]) == (design, kw) and "survey_outdoor_c" not in v

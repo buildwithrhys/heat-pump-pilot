@@ -17,6 +17,19 @@ const SCREENS: { name: string; short: string; icon: LucideIcon; about: string }[
   { name: "System health", short: "Health", icon: HeartPulse, about: "What is being read, and how far the learning has got" },
   { name: "Settings", short: "Settings", icon: Settings, about: "Control, prices and comparisons" },
 ];
+/** What the heating is doing, in the words a reader needs: if it is being left alone, why. */
+const HEATING: Record<string, string> = {
+  off: "Not being controlled",
+  controlling: "Being controlled",
+  first_check: "On, waiting for its first check",
+  learning: "Not yet, still learning your house",
+  plan: "Not yet, waiting for a plan",
+  reading: "Paused, no recent room temperature",
+  override: "Paused, you changed the thermostat",
+  trial: "Your thermostat's day in the trial",
+  cold: "Paused while the house is cool",
+  failed: "Paused, could not reach the thermostat",
+};
 type Tab = string;
 const known = (t: string | null): Tab => (SCREENS.some((x) => x.name === t) ? (t as Tab) : "Overview");
 
@@ -24,7 +37,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>(() => {
     try { return known(localStorage.getItem("heat_pump_pilot.tab")); } catch { return "Overview"; }
   });
-  const [meta, setMeta] = useState<Pick<Overview, "data_mode" | "operating_mode" | "control_enabled"> | null>(null);
+  const [meta, setMeta] = useState<Pick<Overview, "data_mode" | "operating_mode" | "control_enabled" | "heating_now"> | null>(null);
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   useEffect(() => {
@@ -38,16 +51,19 @@ export default function App() {
     return () => window.removeEventListener("heat_pump_pilot:stale", onStale);
   }, []);
   useEffect(() => {
-    api.overview().then((o) => setMeta(o)).catch(() => setMeta(null));
+    const read = () => api.overview().then((o) => setMeta(o)).catch(() => setMeta(null));
+    read();
+    const every = window.setInterval(read, 5 * 60 * 1000);
     const onTab = (e: Event) => setTab(known((e as CustomEvent<string>).detail));
-    const onMode = (e: Event) => { const d = (e as CustomEvent<{ mode: string; control: boolean }>).detail; setMeta((m) => (m ? { ...m, operating_mode: d.mode, control_enabled: d.control } : m)); };
+    const onMode = (e: Event) => { const d = (e as CustomEvent<{ mode: string; control: boolean }>).detail; setMeta((m) => (m ? { ...m, operating_mode: d.mode, control_enabled: d.control } : m)); read(); };
     window.addEventListener("heat_pump_pilot:tab", onTab);
     window.addEventListener("heat_pump_pilot:mode", onMode);
-    return () => { window.removeEventListener("heat_pump_pilot:tab", onTab); window.removeEventListener("heat_pump_pilot:mode", onMode); };
+    return () => { window.clearInterval(every); window.removeEventListener("heat_pump_pilot:tab", onTab); window.removeEventListener("heat_pump_pilot:mode", onMode); };
   }, []);
   const pick = (t: Tab) => { setTab(t); try { localStorage.setItem("heat_pump_pilot.tab", t); } catch { /* ignore */ } };
 
   const screen = SCREENS.find((x) => x.name === tab) ?? SCREENS[0];
+  const heating = meta?.heating_now && HEATING[meta.heating_now] ? meta.heating_now : meta?.control_enabled ? "controlling" : "off";
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
 
   return (
@@ -65,7 +81,7 @@ export default function App() {
           <dl className="status">
             <div><dt>Mode</dt><dd>{MODE_LABEL[meta.operating_mode] ?? meta.operating_mode}</dd></div>
             <div><dt>Data</dt><dd>{meta.data_mode === "simulated" ? "Simulated" : "Live"}</dd></div>
-            <div><dt>Heating</dt><dd className={meta.control_enabled ? "on" : ""}>{meta.control_enabled ? "Being controlled" : "Not being controlled"}</dd></div>
+            <div><dt>Heating</dt><dd className={heating === "controlling" ? "on" : ""}>{HEATING[heating]}</dd></div>
           </dl>
         )}
       </aside>
@@ -75,7 +91,7 @@ export default function App() {
         <p>{screen.about}</p>
         {meta && (
           <p className="mode">
-            {meta.data_mode === "simulated" ? "Simulated data" : "Live data"} · {MODE_LABEL[meta.operating_mode] ?? meta.operating_mode} · {meta.control_enabled ? "controlling the heating" : "not controlling the heating"}
+            {meta.data_mode === "simulated" ? "Simulated data" : "Live data"} · {MODE_LABEL[meta.operating_mode] ?? meta.operating_mode} · Heating: {HEATING[heating].toLowerCase()}
           </p>
         )}
       </header>

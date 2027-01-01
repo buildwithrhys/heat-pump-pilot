@@ -19,6 +19,6 @@ def test_optional_settings_accept_empty_and_validate():
 def test_survey_prior_flows_into_settings(tmp_path):
     st = SettingsStore.load(tmp_path)
     s = Settings(data_mode=DataMode.SIMULATED)
-    st.update({"survey_heat_loss_kw": 6.95, "survey_outdoor_c": -3, "heat_pump_rated_kw": 7}, s)
+    st.update({"survey_heat_loss_kw": 6.95, "design_outdoor_c": -3, "heat_pump_rated_kw": 7}, s)
     assert s.survey_heat_loss_kw == 6.95 and s.heat_pump_rated_kw == 7.0
     assert abs(survey_to_coefficient(6.95, 21.0, -3.0) - 289.6) < 0.1

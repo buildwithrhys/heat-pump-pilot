@@ -71,7 +71,6 @@ class Settings(BaseSettings):
     # House and heat pump facts the user may enter (Settings tab)
     design_outdoor_c: float | None = None
     survey_heat_loss_kw: float | None = None
-    survey_outdoor_c: float | None = None
     heat_pump_rated_kw: float | None = None
 
     # Gas comparison (modelled counterfactual, labelled as such)
@@ -80,7 +79,7 @@ class Settings(BaseSettings):
     gas_standing_charge_p_per_day: float | None = None  # optional; added to the gas side of the comparison per day
     boiler_efficiency: float = 0.85
     comparison_fuel: str = "gas"  # "gas" or "oil"
-    oil_price_p_per_litre: float = 70.0
+    oil_price_p_per_litre: float = 88.0
 
     # Electricity prices typed by the user, for suppliers without half-hourly rates in Home Assistant
     manual_rates: str | None = None

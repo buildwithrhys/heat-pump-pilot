@@ -99,7 +99,7 @@ class Platform:
             if self.settings.survey_heat_loss_kw:
                 prop.survey_heat_loss_kw = self.settings.survey_heat_loss_kw
                 prop.survey_design_indoor_c = DESIGN_INDOOR_C
-                prop.survey_design_outdoor_c = self.settings.survey_outdoor_c if self.settings.survey_outdoor_c is not None else design_outdoor_c(prop.latitude, prop.longitude)[0]
+                prop.survey_design_outdoor_c = self.settings.design_outdoor_c if self.settings.design_outdoor_c is not None else design_outdoor_c(prop.latitude, prop.longitude)[0]
             self.property_id = prop.id
             if self.controller is not None:
                 self.controller.property_id = prop.id
@@ -767,9 +767,8 @@ class Platform:
         design_c, region = (self.settings.design_outdoor_c, "your setting") if self.settings.design_outdoor_c is not None else design_outdoor_c(
             prop.latitude if prop else self.settings.latitude, prop.longitude if prop else self.settings.longitude)
         survey_kw = self.settings.survey_heat_loss_kw
-        survey_at = self.settings.survey_outdoor_c if self.settings.survey_outdoor_c is not None else design_c
-        survey_ua = survey_to_coefficient(survey_kw, DESIGN_INDOOR_C, survey_at) if survey_kw else None
-        survey = ({"kw": survey_kw, "outdoor_c": survey_at, "ua_w_per_k": round(survey_ua, 1),
+        survey_ua = survey_to_coefficient(survey_kw, DESIGN_INDOOR_C, design_c) if survey_kw else None
+        survey = ({"kw": survey_kw, "outdoor_c": design_c, "ua_w_per_k": round(survey_ua, 1),
                    "kw_at_design": round(survey_ua * (DESIGN_INDOOR_C - design_c) / 1000.0, 2)} if survey_ua else None)
         base = {"window_start": start.isoformat(), "window_end": end.isoformat(), "lookback_days": days, "samples": usable,
                 "days_with_data": days_with_data, "days_needed": 7, "model_type": "1R1C", "solar_proxy": "irradiance" if have_irr else ("pv_power" if have_pv else None),
@@ -1896,6 +1895,7 @@ class Platform:
                 "data_mode": self.settings.data_mode.value,
                 "operating_mode": self.settings.operating_mode.value,
                 "control_enabled": self.settings.control_enabled,
+                "heating_now": self.controller.heating_now() if self.controller else "off",
                 "indoor_temperature": val(Signal.INDOOR_TEMPERATURE),
                 "indoor_setpoint": val(Signal.INDOOR_SETPOINT),
                 "outdoor_temperature": val(Signal.OUTDOOR_TEMPERATURE),
@@ -2295,6 +2295,7 @@ class Platform:
                         "reason": f"Could not work out the plan to share: {exc}"}
         return {"generated_at": now.isoformat(), "data_mode": self.settings.data_mode.value, "operating_mode": self.settings.operating_mode.value,
                 "control_enabled": self.settings.control_enabled,
+                "heating_now": self.controller.heating_now() if self.controller else "off",
                 "providers": [{"name": h.provider, "ok": h.ok, "last_success_at": h.last_success_at.isoformat() if h.last_success_at else None, "last_error": h.last_error, "details": h.details} for h in provider_health],
                 "integrations": self.capability_report.integrations if self.capability_report else [],
                 "warnings": (self.capability_report.warnings if self.capability_report else []) + self._energy_feed_warnings(s, now),

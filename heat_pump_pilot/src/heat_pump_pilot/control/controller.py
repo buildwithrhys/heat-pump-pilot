@@ -40,6 +40,7 @@ class ControlDecision:
     target_c: float | None = None
     previous_c: float | None = None
     mode: str | None = None
+    waiting_for: str | None = None  # why the heating is left alone: off | override | trial | learning | plan | reading | cold
 
 
 @dataclass
@@ -85,7 +86,7 @@ class Controller:
                    model_confidence: float | None) -> ControlDecision:
         ok, why = self.configured()
         if not ok:
-            return await self._release_if_holding(s, now, f"blocked: {why}")
+            return await self._release_if_holding(s, now, f"blocked: {why}", "off")
         entity = self.settings.control_climate_entity
         try:
             current, _info = await self.adapter.current_target(entity)
@@ -97,31 +98,32 @@ class Controller:
             self.holding = False
             self.baseline_setpoint_c = current
             self.last_commanded_c = None
-            return self._log(s, now, ControlDecision(False, "released", f"manual change detected (target {current} degC); backing off for {self.settings.control_override_hours:g} h", previous_c=current), entity)
+            return self._log(s, now, ControlDecision(False, "released", f"manual change detected (target {current} degC); backing off for {self.settings.control_override_hours:g} h", previous_c=current, waiting_for="override"), entity)
         if self.override_until and now < self.override_until:
-            return self._log(s, now, ControlDecision(False, "blocked", f"manual override in force until {self.override_until.isoformat(timespec='minutes')}"), entity, quiet=True)
+            return self._log(s, now, ControlDecision(False, "blocked", f"manual override in force until {self.override_until.isoformat(timespec='minutes')}", waiting_for="override"), entity, quiet=True)
         if self.settings.trial_mode and self.trial_day_is_baseline(now):
-            d = await self._release_if_holding(s, now, "trial: baseline day, ordinary thermostat in charge")
+            d = await self._release_if_holding(s, now, "trial: baseline day, ordinary thermostat in charge", "trial")
             await self._dhw_release(s, now, "trial: baseline day")
             return d
+        unsure = model_confidence is None or model_confidence < 0.5
         if plan.get("status") != "model_based":
-            return await self._release_if_holding(s, now, "blocked: plan is not model-based yet")
-        if model_confidence is None or model_confidence < 0.5:
-            return await self._release_if_holding(s, now, f"blocked: building model confidence {0 if model_confidence is None else model_confidence:.0%} is below 50%")
+            return await self._release_if_holding(s, now, "blocked: plan is not model-based yet", "learning" if unsure else "plan")
+        if unsure:
+            return await self._release_if_holding(s, now, f"blocked: building model confidence {0 if model_confidence is None else model_confidence:.0%} is below 50%", "learning")
         if indoor_c is None or indoor_age is None or indoor_age > timedelta(minutes=30):
-            return await self._release_if_holding(s, now, "blocked: indoor temperature reading is missing or stale")
+            return await self._release_if_holding(s, now, "blocked: indoor temperature reading is missing or stale", "reading")
         try:
             await self._dhw_step(s, now, plan)
         except Exception as exc:  # noqa: BLE001
             self._log(s, now, ControlDecision(False, "failed", f"hot water: {exc}"), self.settings.control_dhw_entity)
         if plan.get("storage_learned") is False:
-            return await self._release_if_holding(s, now, "blocked: how well the house holds heat has not been learned yet, so pre-heating could miss")
+            return await self._release_if_holding(s, now, "blocked: how well the house holds heat has not been learned yet, so pre-heating could miss", "learning")
         if not self.holding:
             self.baseline_setpoint_c = current
         base = self.baseline_setpoint_c if self.baseline_setpoint_c is not None else (plan.get("model") or {}).get("setpoint_c", 21.0)
         tol = float((plan.get("model") or {}).get("tolerance_c", 1.0))
         if indoor_c < base - tol - 0.5:
-            return await self._release_if_holding(s, now, f"blocked: indoor {indoor_c:.1f} degC is below the comfort band; leaving the thermostat alone")
+            return await self._release_if_holding(s, now, f"blocked: indoor {indoor_c:.1f} degC is below the comfort band; leaving the thermostat alone", "cold")
         mode = self._current_mode(plan, now)
         target = round((base + self.offset_for(mode)) * 2) / 2
         if current is not None and abs(current - target) < 0.05:
@@ -185,15 +187,16 @@ class Controller:
         self.dhw_holding, self.dhw_baseline_c, self.dhw_last_change_at = False, None, now
 
     # ------------------------------------------------------------------ helpers
-    async def _release_if_holding(self, s, now: datetime, reason: str) -> ControlDecision:
+    async def _release_if_holding(self, s, now: datetime, reason: str, waiting_for: str | None = None) -> ControlDecision:
         entity = self.settings.control_climate_entity
         if not self.holding or self.baseline_setpoint_c is None or not entity:
-            return self._log(s, now, ControlDecision(False, "blocked" if reason.startswith("blocked") else "idle", reason), entity, quiet=True)
+            return self._log(s, now, ControlDecision(False, "blocked" if reason.startswith("blocked") else "idle", reason, waiting_for=waiting_for), entity, quiet=True)
         try:
             await self.adapter.set_target(entity, self.baseline_setpoint_c)
             d = ControlDecision(True, "released", f"{reason}; restored occupant setpoint {self.baseline_setpoint_c} degC", target_c=self.baseline_setpoint_c, previous_c=self.last_commanded_c)
         except Exception as exc:  # noqa: BLE001
             d = ControlDecision(False, "failed", f"{reason}; restoring {self.baseline_setpoint_c} degC failed: {exc}", target_c=self.baseline_setpoint_c)
+        d.waiting_for = waiting_for
         self.holding = False
         self.last_commanded_c = None
         self.last_change_at = now
@@ -218,10 +221,21 @@ class Controller:
             log.info("control: %s (%s)", d.reason, d.status)
         return d
 
+    def heating_now(self) -> str:
+        """Who is running the heating at this moment, and if not Heat Pump Pilot, what it is waiting for."""
+        if not self.configured()[0]:
+            return "off"
+        if self.holding:
+            return "controlling"
+        last = self.history[-1] if self.history else None
+        if last is None or last.waiting_for == "off":  # switched on since the last cycle
+            return "first_check"
+        return last.waiting_for or ("failed" if last.status == "failed" else "controlling")
+
     def status(self) -> dict[str, Any]:
         ok, why = self.configured()
         last = self.history[-1] if self.history else None
-        return {"configured": ok, "reason": why, "entity": self.settings.control_climate_entity, "holding": self.holding,
+        return {"configured": ok, "heating": self.heating_now(), "reason": why, "entity": self.settings.control_climate_entity, "holding": self.holding,
                 "occupant_setpoint_c": self.baseline_setpoint_c, "commanded_c": self.last_commanded_c,
                 "override_until": self.override_until.isoformat() if self.override_until else None,
                 "last": {"status": last.status, "reason": last.reason, "target_c": last.target_c, "mode": last.mode} if last else None,

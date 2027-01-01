@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.5
+
+- **It says when it is waiting.** With control switched on, the page said "Being controlled" even while Heat Pump Pilot was still learning your house and had not touched anything. It now says what it is waiting for.
+- **One outdoor temperature instead of two.** The survey temperature and the design temperature are the same figure for nearly everyone, so there is one box, next to your surveyed heat loss. What you had entered is carried over.
+- **Allow control explains the greyed-out button.** When a tick is needed first, it says so.
+- The starting price for heating oil is 88p a litre, closer to what it costs now. A price already saved is not changed.
+
 ## 0.10.4
 
 - **Settings hides what you do not need.** With Octopus, the boxes for typing your electricity prices are gone while your prices are being read. They come back if the prices stop arriving, and stay if you have typed your own.

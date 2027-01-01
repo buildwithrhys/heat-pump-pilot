@@ -11,8 +11,8 @@ const GROUPS: { key: "control" | "prices" | "comparisons" | "advanced"; title: s
 const ORDER: Record<string, string[]> = {
   control: ["control_enabled", "control_climate_entity", "control_dhw_entity", "operating_mode", "control_max_offset_c", "trial_mode"],
   prices: ["manual_rates", "manual_standing_charge_p_per_day"],
-  comparisons: ["comparison_fuel", "oil_price_p_per_litre", "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw"],
-  advanced: ["use_predbat", "publish_for_predbat", "design_outdoor_c"],
+  comparisons: ["comparison_fuel", "oil_price_p_per_litre", "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "design_outdoor_c", "heat_pump_rated_kw"],
+  advanced: ["use_predbat", "publish_for_predbat"],
 };
 
 const scale = (f?: SettingsField) => (f?.percent ? 100 : 1);
@@ -211,9 +211,10 @@ export default function SettingsPage() {
                 <span>I understand Heat Pump Pilot may move my room setpoint by up to {dialog.max_offset_c} °C even though not every precondition is met.</span>
               </label>
             )}
+            {!dialog.all_met && !ack && <p className="muted" id="turn-on-why" style={{ fontSize: 13, textAlign: "right", margin: "0 0 8px" }}>Tick the box above first, then press Turn on.</p>}
             <div className="row" style={{ justifyContent: "flex-end", marginBottom: 0 }}>
               <button type="button" className="chip" onClick={() => setDialog(null)}>Cancel</button>
-              <button type="button" className="chip primary" disabled={!dialog.all_met && !ack} onClick={confirmGate}>Turn on</button>
+              <button type="button" className="chip primary" disabled={!dialog.all_met && !ack} aria-describedby={!dialog.all_met && !ack ? "turn-on-why" : undefined} onClick={confirmGate}>Turn on</button>
             </div>
           </div>
         </div>

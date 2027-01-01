@@ -399,6 +399,8 @@ export interface Overview {
   data_mode: string;
   operating_mode: string;
   control_enabled: boolean;
+  /** who is running the heating, and what Heat Pump Pilot is waiting for when it is not */
+  heating_now?: string;
   indoor_temperature: Reading | null;
   indoor_setpoint: Reading | null;
   outdoor_temperature: Reading | null;

@@ -44,8 +44,8 @@ FIELDS: dict[str, dict[str, Any]] = {
     "comparison_fuel": {"type": "enum", "default": "gas", "choices": ["gas", "oil"], "labels": {"gas": "Gas", "oil": "Oil"},
                         "lines": {"gas": "Compare with a mains gas boiler.", "oil": "Compare with a heating oil (kerosene) boiler."},
                         "group": "comparisons", "label": "Compare the heat pump with", "help": "Which boiler the \"same heat\" comparison uses."},
-    "oil_price_p_per_litre": {"type": "number", "default": 70.0, "min": 0.0, "max": 300.0, "step": 0.1, "unit": "p/litre", "group": "comparisons",
-                              "label": "Heating oil price", "help": "Used only when comparing with oil. Enter what you paid per litre at your last delivery, including VAT; 70p is only a starting figure. One litre is counted as 10.35 kWh."},
+    "oil_price_p_per_litre": {"type": "number", "default": 88.0, "min": 0.0, "max": 300.0, "step": 0.1, "unit": "p/litre", "group": "comparisons",
+                              "label": "Heating oil price", "help": "Used only when comparing with oil. Enter what you paid per litre at your last delivery, including VAT; 88p, about the UK average in January 2027, is only a starting figure. One litre is counted as 10.35 kWh."},
     "gas_tariff": {"type": "enum", "default": "flexible", "choices": ["flexible", "tracker", "fixed", "own"],
                    "labels": {"flexible": "Flexible Octopus", "tracker": "Octopus Tracker", "fixed": "Octopus 12M Fixed", "own": "My own price"},
                    "lines": {"flexible": "Follows Ofgem's price cap, so close to what most homes pay. Pick this if you have no gas supply.",
@@ -64,14 +64,12 @@ FIELDS: dict[str, dict[str, Any]] = {
                    "help": "Alternates whole days between Heat Pump Pilot acting and your ordinary thermostat, so the saving can be measured fairly. Results appear on the Energy costs tab after a couple of weeks."},
     "control_max_offset_c": {"type": "number", "default": 1.0, "min": 0.0, "max": 2.0, "step": 0.5, "unit": "°C", "group": "control",
                              "label": "Maximum setpoint offset", "help": "How far Heat Pump Pilot may move your setpoint either way when control is on. Max savings uses one and a half times this, capped at 2 °C."},
-    "design_outdoor_c": {"type": "number", "default": None, "min": -10.0, "max": 5.0, "step": 0.5, "unit": "°C", "optional": True, "group": "advanced",
-                         "label": "Design outdoor temperature", "help": "The outdoor temperature heat loss is quoted at, as in a survey. Leave empty to use the regional value Heat Pump Pilot picks from your home location."},
+    "design_outdoor_c": {"type": "number", "default": None, "min": -10.0, "max": 5.0, "step": 0.5, "unit": "°C", "optional": True, "group": "comparisons",
+                         "label": "Coldest day your heating is sized for", "help": "The outdoor temperature in your heat loss survey, often called the design temperature, for example -3. Your heat loss is shown for a day this cold. Leave empty to use the usual figure for your region."},
     "gas_standing_charge_p_per_day": {"type": "number", "default": None, "min": 0.0, "max": 200.0, "step": 0.01, "unit": "p/day", "optional": True, "group": "comparisons",
                                       "label": "Gas standing charge", "help": "Optional. The daily standing charge you would pay for a gas supply. When set, the \"same heat on gas\" comparison adds it to the gas side for each day compared, because a household heating with gas pays it on top of the gas used. Your electricity standing charge is left out of both sides, because you pay it either way."},
     "survey_heat_loss_kw": {"type": "number", "default": None, "min": 0.5, "max": 40.0, "step": 0.1, "unit": "kW", "optional": True, "group": "comparisons",
                             "label": "Surveyed heat loss", "help": "From your installer's heat loss survey, if you have one. Used as a starting point for the learned figure and shown beside it."},
-    "survey_outdoor_c": {"type": "number", "default": None, "min": -10.0, "max": 5.0, "step": 0.5, "unit": "°C", "optional": True, "group": "comparisons",
-                         "label": "Survey outdoor temperature", "help": "The outdoor temperature the surveyed figure was quoted at. Leave empty to assume the design temperature above."},
     "heat_pump_rated_kw": {"type": "number", "default": None, "min": 1.0, "max": 50.0, "step": 0.5, "unit": "kW", "optional": True, "group": "comparisons",
                            "label": "Heat pump rated output", "help": "Nameplate heating output, for example 7 for an aroTHERM plus 7 kW. Used to show the margin over your heat loss."},
     "publish_for_predbat": {"type": "bool", "default": True, "group": "advanced", "label": "Share Heat Pump Pilot's plan with Predbat",
@@ -83,7 +81,7 @@ FIELDS: dict[str, dict[str, Any]] = {
 }
 OPTION_KEYS = ("control_enabled", "control_climate_entity", "control_dhw_entity", "trial_mode", "operating_mode", "control_max_offset_c",
                "manual_rates", "manual_standing_charge_p_per_day", "comparison_fuel", "oil_price_p_per_litre",
-               "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw",
+               "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "heat_pump_rated_kw",
                "design_outdoor_c", "use_predbat", "publish_for_predbat")
 # keys that older releases held in the Supervisor options file
 MIGRATED_FROM_OPTIONS = ("operating_mode", "gas_price_p_per_kwh", "boiler_efficiency", "control_max_offset_c",
@@ -169,12 +167,29 @@ class SettingsStore:
                         values["gas_price_p_per_kwh"] = FIELDS["gas_price_p_per_kwh"]["default"]
                     else:
                         values["gas_tariff"] = "own"
+                if doc.get("survey_outdoor_c") is not None:
+                    cls._merge_survey_temperature(values, float(doc["survey_outdoor_c"]))
             except Exception as exc:  # noqa: BLE001
                 log.warning("settings.json unreadable (%s); using defaults", exc)
         store = cls(path, values, migrated)
         if not migrated and options_file and options_file.is_file():
             store._migrate(options_file)
         return store
+
+    @staticmethod
+    def _merge_survey_temperature(values: dict[str, Any], survey_c: float) -> None:
+        """Before 0.10.5 the survey's outdoor temperature was a second box beside the design temperature.
+
+        Now there is one. Where the two differed, the surveyed figure is restated at the design temperature,
+        so it still describes the same house.
+        """
+        from ..model import DESIGN_INDOOR_C
+
+        design_c, kw = values.get("design_outdoor_c"), values.get("survey_heat_loss_kw")
+        if design_c is None:
+            values["design_outdoor_c"] = validate("design_outdoor_c", survey_c)
+        elif kw is not None and design_c != survey_c:
+            values["survey_heat_loss_kw"] = validate("survey_heat_loss_kw", round(kw * (DESIGN_INDOOR_C - design_c) / (DESIGN_INDOOR_C - survey_c), 2))
 
     def _migrate(self, options_file: Path) -> None:
         """Copy values the Supervisor config used to hold, once, then ignore them."""
@@ -212,13 +227,12 @@ class SettingsStore:
         settings.boiler_efficiency = float(self.values["boiler_efficiency"])
         settings.gas_standing_charge_p_per_day = self.values.get("gas_standing_charge_p_per_day")
         settings.comparison_fuel = str(self.values.get("comparison_fuel") or "gas")
-        settings.oil_price_p_per_litre = float(self.values.get("oil_price_p_per_litre", 70.0))
+        settings.oil_price_p_per_litre = float(self.values.get("oil_price_p_per_litre", 88.0))
         settings.manual_rates = self.values.get("manual_rates")
         settings.manual_standing_charge_p_per_day = self.values.get("manual_standing_charge_p_per_day")
         settings.control_max_offset_c = float(self.values["control_max_offset_c"])
         settings.design_outdoor_c = self.values.get("design_outdoor_c")
         settings.survey_heat_loss_kw = self.values.get("survey_heat_loss_kw")
-        settings.survey_outdoor_c = self.values.get("survey_outdoor_c")
         settings.heat_pump_rated_kw = self.values.get("heat_pump_rated_kw")
         settings.use_predbat = bool(self.values.get("use_predbat", True))
         settings.publish_for_predbat = bool(self.values.get("publish_for_predbat", True))

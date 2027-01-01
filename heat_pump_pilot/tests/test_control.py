@@ -130,3 +130,24 @@ def test_space_heating_is_left_alone_until_heat_storage_is_learned(tmp_path):
     assert not adapter.calls and "not been learned" in d.reason
     run(c, settings, {**plan, "storage_learned": True})
     assert adapter.calls
+
+
+def test_says_who_is_running_the_heating_and_what_it_waits_for(tmp_path):
+    settings, c, adapter = make(tmp_path=tmp_path)
+    now = datetime(2026, 1, 10, 12, 0, tzinfo=UTC)
+    assert c.heating_now() == "first_check"
+    run(c, settings, {"status": "indicative"}, conf=None, now=now)
+    assert c.heating_now() == "learning" and not adapter.calls
+    run(c, settings, {"status": "indicative"}, conf=0.9, now=now)
+    assert c.heating_now() == "plan"
+    run(c, settings, {**plan_with("boost", now), "storage_learned": False}, now=now)
+    assert c.heating_now() == "learning"
+    run(c, settings, plan_with("boost", now), age=timedelta(hours=2), now=now)
+    assert c.heating_now() == "reading"
+    run(c, settings, plan_with("boost", now), now=now)
+    assert c.heating_now() == "controlling" and adapter.calls
+    later = now + timedelta(minutes=40)
+    run(c, settings, plan_with("boost", later), age=timedelta(hours=2), now=later)  # hands back, so no longer controlling
+    assert c.heating_now() == "reading"
+    settings.control_enabled = False
+    assert c.heating_now() == "off"
