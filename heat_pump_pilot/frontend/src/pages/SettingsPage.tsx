@@ -88,7 +88,7 @@ export default function SettingsPage() {
           <h3>{f.label}<Saved k={key} /></h3>
           <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
             <span className={`switch ${gateOn ? "on" : ""}`} role="switch" aria-checked={gateOn} tabIndex={0} onClick={() => toggleGate(!gateOn)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") toggleGate(!gateOn); }} />
-            <span style={{ fontSize: 20, fontWeight: 300 }}>{gateOn ? "On" : "Off"}</span>
+            <span style={{ fontSize: 16 }}>{gateOn ? "On" : "Off"}</span>
           </label>
           <div className="sub" style={{ marginTop: 8 }}>{f.help}</div>
         </div>
@@ -116,7 +116,7 @@ export default function SettingsPage() {
           <h3>{f.label}<Saved k={key} /></h3>
           <label style={{ display: "flex", alignItems: "center", gap: 12, cursor: "pointer" }}>
             <span className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on} tabIndex={0} onClick={() => commit(key, !on)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") commit(key, !on); }} />
-            <span style={{ fontSize: 20, fontWeight: 300 }}>{on ? "On" : "Off"}</span>
+            <span style={{ fontSize: 16 }}>{on ? "On" : "Off"}</span>
           </label>
           <div className="sub" style={{ marginTop: 8 }}>{f.help}</div>
         </div>
@@ -125,7 +125,7 @@ export default function SettingsPage() {
     if (f.type === "enum") {
       return (
         <div key={key} style={{ gridColumn: "1 / -1" }}>
-          <h3 style={{ fontSize: 12, fontWeight: 500, letterSpacing: 0.2, color: "var(--muted)", margin: "0 0 8px" }}>{f.label}<Saved k={key} /></h3>
+          <h3 style={{ fontSize: 14, fontWeight: 500, color: "var(--muted)", margin: "0 0 8px" }}>{f.label}<Saved k={key} /></h3>
           <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
             {f.choices?.map((c) => {
               const controlling = c === "balanced" || c === "max_savings";
@@ -152,7 +152,7 @@ export default function SettingsPage() {
           <h3>{f.label}<Saved k={key} /></h3>
           <input type="text" value={draft[key] ?? ""} placeholder={f.placeholder} aria-label={f.label}
             onChange={(e) => setDraft((x) => ({ ...x, [key]: e.target.value }))} onBlur={save} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-            style={{ width: "100%", font: "inherit", fontSize: 16, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)" }} />
+            style={{ width: "100%", font: "inherit", fontSize: 16, padding: "8px 10px", borderRadius: 8, border: "1px solid var(--field-edge)", background: "var(--field)", color: "var(--foreground)" }} />
           <div className="sub" style={{ marginTop: 8 }}>{f.help}</div>
         </div>
       );
@@ -162,7 +162,7 @@ export default function SettingsPage() {
         <h3>{f.label}{f.unit ? <span className="muted"> ({f.unit})</span> : null}<Saved k={key} /></h3>
         <input type="number" value={draft[key] ?? ""} min={f.min} max={f.max} step={f.step} placeholder={f.optional ? "not set" : undefined}
           onChange={(e) => setDraft((x) => ({ ...x, [key]: e.target.value }))} onBlur={() => blurNumber(key)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-          style={{ width: "100%", font: "inherit", fontSize: 20, fontWeight: 300, padding: "6px 10px", borderRadius: 8, border: "1px solid var(--border)", background: "var(--background)", color: "var(--foreground)" }} />
+          style={{ width: "100%", font: "inherit", fontSize: 16, padding: "6px 10px", borderRadius: 8, border: "1px solid var(--field-edge)", background: "var(--field)", color: "var(--foreground)" }} />
         <div className="sub" style={{ marginTop: 8 }}>{f.help}</div>
       </div>
     );

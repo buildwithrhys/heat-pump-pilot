@@ -15,7 +15,7 @@ export function PlanList({ plan, compact = false, skipKey }: { plan: ShadowPlan;
   if (plan.status === "not_available") return <p className="muted">{plan.reason}</p>;
   const actions = skipKey ? plan.actions.filter((a) => `${a.kind}|${a.start}` !== skipKey) : plan.actions;
   if (plan.actions.length === 0) return <p className="muted">Nothing worth shifting in the next 24 hours. {plan.reason}</p>;
-  if (actions.length === 0) return <p className="muted" style={{ fontSize: 12 }}>That is the only action in the next 24 hours.</p>;
+  if (actions.length === 0) return <p className="muted" style={{ fontSize: 13 }}>That is the only action in the next 24 hours.</p>;
   return (
     <div className="tablewrap">
       {plan.cost && (
@@ -23,7 +23,7 @@ export function PlanList({ plan, compact = false, skipKey }: { plan: ShadowPlan;
           {plan.storage_learned === false ? "Rough estimate: how well your house holds heat has not been learned yet, so this uses a typical house and the real saving could be much smaller. " : plan.status === "model_based" ? "Model-based plan. " : ""}Space heating about £{(plan.cost.optimised_p / 100).toFixed(2)} optimised against £{(plan.cost.baseline_p / 100).toFixed(2)} for a plain thermostat, saving {plan.cost.saving_p.toFixed(0)}p over {Math.round(plan.horizon_hours ?? 24)} hours.
         </p>
       )}
-      <table>
+      <table className="plan">
         <thead>
           <tr><th>When</th><th>Action</th>{!compact && <th>Price then<Term k="tariff_now" /></th>}<th>Why</th></tr>
         </thead>
@@ -39,7 +39,7 @@ export function PlanList({ plan, compact = false, skipKey }: { plan: ShadowPlan;
         </tbody>
       </table>
       {!compact && plan.assumptions && (
-        <ul className="muted" style={{ fontSize: "0.85rem", marginTop: 8 }}>
+        <ul className="muted" style={{ fontSize: 13, marginTop: 8 }}>
           {plan.assumptions.map((s, i) => <li key={i}>{s}</li>)}
         </ul>
       )}

@@ -63,7 +63,7 @@ function MappingRow({ x, map, editable, onChange }: { x: SystemHealth["signals"]
       <td className="mono muted" title={x.source ?? ""}>
         {editing ? (
           <span style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <select value={choice} onChange={(e) => setChoice(e.target.value)} style={{ height: 32, fontSize: 12 }}>
+            <select value={choice} onChange={(e) => setChoice(e.target.value)} style={{ height: 32, fontSize: 13 }}>
               <option value="">(none)</option>
               {(map?.candidates ?? []).map(([eid, score, note]) => <option key={eid} value={eid}>{eid} · {score > 0 ? `${Math.round(score * 100)}% ${note}` : "right type of reading, name not recognised"}</option>)}
               {x.source && !(map?.candidates ?? []).some(([eid]) => eid === x.source) ? <option value={x.source}>{x.source}</option> : null}
@@ -71,14 +71,14 @@ function MappingRow({ x, map, editable, onChange }: { x: SystemHealth["signals"]
             <button type="button" className="chip primary" style={{ height: 32 }} disabled={busy} onClick={() => save(choice || null)}>{busy ? "Saving…" : "Use"}</button>
             {map?.overridden && <button type="button" className="chip" style={{ height: 32 }} disabled={busy} onClick={() => save(null)}>Back to automatic</button>}
             <button type="button" className="chip" style={{ height: 32 }} onClick={() => setEditing(false)}>Cancel</button>
-            {problem && <span className="err" style={{ fontSize: 12 }}>{problem}</span>}
+            {problem && <span className="err" style={{ fontSize: 13 }}>{problem}</span>}
           </span>
         ) : (x.source ? x.source.replace(/_/g, "_\u200b") : <span className="muted">none</span>)}
       </td>
       <td className="num">{unmapped ? "" : (x.last_text ?? (x.last_value != null ? x.last_value.toFixed(2) : ""))}</td>
       <td className="num">{unmapped ? "" : (x.age_minutes ?? "")}</td>
       <td className="muted">{x.notes}</td>
-      <td style={{ whiteSpace: "nowrap" }}>{saved && !editing && <span className="tag measured" role="status" style={{ marginRight: 6 }}>saved</span>}{editable && !editing && <button type="button" className="linkish" style={{ fontSize: 12 }} onClick={() => { setChoice(x.source ?? ""); setProblem(null); setSaved(false); setEditing(true); }}>Change</button>}</td>
+      <td style={{ whiteSpace: "nowrap" }}>{saved && !editing && <span className="tag measured" role="status" style={{ marginRight: 6 }}>saved</span>}{editable && !editing && <button type="button" className="linkish" style={{ fontSize: 13 }} onClick={() => { setChoice(x.source ?? ""); setProblem(null); setSaved(false); setEditing(true); }}>Change</button>}</td>
     </tr>
   );
 }
@@ -103,9 +103,9 @@ export default function SystemPage() {
   return (
     <>
       <div className="grid">
-        <div className="card"><h3>Operating mode</h3><div className="big" style={{ fontSize: "1.2rem" }}>{s.operating_mode}</div><div className="sub">change it on the Settings tab</div></div>
-        <div className={`card ${s.control.holding ? "info" : ""}`}><h3>Control</h3><div className="big" style={{ fontSize: "1.2rem" }}>{!s.control.configured ? "Off" : s.control.holding ? `Holding ${s.control.commanded_c} °C` : "Armed"}</div><div className="sub">{s.control.configured ? `${s.control.entity} · ${s.control.last?.reason ?? "waiting for first cycle"}` : s.control.reason} · {s.record_counts.control_actions} log entries</div></div>
-        <div className="card"><h3>Readings found<Term k="signals" /></h3><div className="big">{avail.length}<span className="muted" style={{ fontSize: "1rem" }}> of {s.signals.length}</span></div><div className="sub">{avail.filter((x) => x.stale).length} not updating</div></div>
+        <div className="card"><h3>Operating mode</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{s.operating_mode}</div><div className="sub">change it on the Settings tab</div></div>
+        <div className={`card ${s.control.holding ? "info" : ""}`}><h3>Control</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{!s.control.configured ? "Off" : s.control.holding ? `Holding ${s.control.commanded_c} °C` : "Armed"}</div><div className="sub">{s.control.configured ? `${s.control.entity} · ${s.control.last?.reason ?? "waiting for first cycle"}` : s.control.reason} · {s.record_counts.control_actions} log entries</div></div>
+        <div className="card"><h3>Readings found<Term k="signals" /></h3><div className="big">{avail.length}<span className="muted" style={{ fontSize: 18, lineHeight: "24px" }}> of {s.signals.length}</span></div><div className="sub">{avail.filter((x) => x.stale).length} not updating</div></div>
         <div className="card"><h3>Readings stored</h3><div className="big">{s.record_counts.measurements.toLocaleString("en-GB")}</div><div className="sub">plus {s.record_counts.rate_intervals.toLocaleString("en-GB")} half-hour prices and {s.record_counts.dispatches} EV charging slots</div></div>
       </div>
 
@@ -135,7 +135,7 @@ export default function SystemPage() {
         {s.forecast_accuracy.cost_backtest?.status === "ok" && (
           <p style={{ fontSize: 13 }}>Cost check: the model expected the heating to cost {pounds(s.forecast_accuracy.cost_backtest.predicted_pence ?? 0)} over {s.forecast_accuracy.cost_backtest.slots} scored half-hours; it actually cost {pounds(s.forecast_accuracy.cost_backtest.actual_pence ?? 0)}{s.forecast_accuracy.cost_backtest.error_pct != null ? ` (${s.forecast_accuracy.cost_backtest.error_pct > 0 ? "+" : ""}${s.forecast_accuracy.cost_backtest.error_pct}%)` : ""}, using the prices Heat Pump Pilot had at the time.<Term text="Scores the plan on what it knew when it was made: predicted thermostat cost per half hour against the heating electricity actually used, at the stored prices." /></p>
         )}
-        {s.forecast_accuracy.note && <p className="muted" style={{ fontSize: 12 }}>{s.forecast_accuracy.note}</p>}
+        {s.forecast_accuracy.note && <p className="muted" style={{ fontSize: 13 }}>{s.forecast_accuracy.note}</p>}
       </div>
 
       {s.missing_for_thermal_model.length > 0 && (
@@ -148,7 +148,7 @@ export default function SystemPage() {
         <div className="tablewrap"><table>
           <thead><tr><th>Provider</th><th>Status</th><th>Last success</th><th>Error</th></tr></thead>
           <tbody>{s.providers.map((p) => (
-            <tr key={p.name}><td>{p.name}{p.details?.entity_id ? <div className="muted" style={{ fontSize: 12 }}>reading {p.details.entity_id}</div> : null}</td><td><span className={`tag ${p.ok ? "measured" : "bad"}`}>{p.ok ? "ok" : "failed"}</span></td><td>{p.last_success_at ? new Date(p.last_success_at).toLocaleString("en-GB") : "–"}</td><td className="muted">{p.last_error ?? ""}</td></tr>
+            <tr key={p.name}><td>{p.name}{p.details?.entity_id ? <div className="muted" style={{ fontSize: 13 }}>reading {p.details.entity_id}</div> : null}</td><td><span className={`tag ${p.ok ? "measured" : "bad"}`}>{p.ok ? "ok" : "failed"}</span></td><td>{p.last_success_at ? new Date(p.last_success_at).toLocaleString("en-GB") : "–"}</td><td className="muted">{p.last_error ?? ""}</td></tr>
           ))}</tbody>
         </table></div>
       </div>
@@ -159,7 +159,7 @@ export default function SystemPage() {
           <div className="grid">
             <div className={`card ${s.predbat.in_use ? "info" : ""}`}>
               <h3>Battery plan</h3>
-              <div className="big" style={{ fontSize: "1.1rem" }}>{s.predbat.in_use ? "In use" : s.predbat.installed ? "Found, not in use" : "Not installed"}</div>
+              <div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{s.predbat.in_use ? "In use" : s.predbat.installed ? "Found, not in use" : "Not installed"}</div>
               <div className="sub" title={s.predbat.entities ? `Reads ${Object.values(s.predbat.entities).join(", ")}. Read only.` : undefined}>{s.predbat.reason}</div>
             </div>
             {s.predbat.installed && s.predbat.battery_value_p != null && (
@@ -172,7 +172,7 @@ export default function SystemPage() {
             {s.predbat_feed && (
               <div className="card">
                 <h3>Shared with Predbat<Term k="predbat_feed" /></h3>
-                <div className="big" style={s.predbat_feed.enabled && s.predbat_feed.status === "ok" ? undefined : { fontSize: "1.1rem" }}>{!s.predbat_feed.enabled ? "Off" : s.predbat_feed.status === "ok" ? `${num(s.predbat_feed.extra_kwh, 1)} kWh` : "Nothing to add"}</div>
+                <div className="big" style={s.predbat_feed.enabled && s.predbat_feed.status === "ok" ? undefined : { fontSize: 18, lineHeight: "24px" }}>{!s.predbat_feed.enabled ? "Off" : s.predbat_feed.status === "ok" ? `${num(s.predbat_feed.extra_kwh, 1)} kWh` : "Nothing to add"}</div>
                 <div className="sub" title={s.predbat_feed.reason}>
                   {!s.predbat_feed.enabled ? "\"Share Heat Pump Pilot's plan with Predbat\" is off on the Settings tab"
                     : s.predbat_feed.status === "ok" ? `heating planned above recent days, next 24 hours (of ${num(s.predbat_feed.planned_kwh, 1)} kWh planned)`

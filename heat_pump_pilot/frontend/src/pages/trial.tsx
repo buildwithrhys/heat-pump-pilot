@@ -21,7 +21,7 @@ export function TrialSection() {
           <div className="sub">{ready ? `give or take ${t.saving_se_pct?.toFixed(0)} percentage points · ${t.credible ? "enough days to trust it" : "needs more days before it means much"}` : "needs at least two days in each group"}</div>
         </div>
       </div>
-      <p className="muted" style={{ fontSize: 12 }}>{t.note} Days: {t.days.map((d) => `${d.date.slice(5)} ${d.group === "baseline" ? "ordinary" : "Heat Pump Pilot"} ${pounds(d.cost_pence)}`).join(" · ")}</p>
+      <p className="muted" style={{ fontSize: 13 }}>{t.note} Days: {t.days.map((d) => `${d.date.slice(5)} ${d.group === "baseline" ? "ordinary" : "Heat Pump Pilot"} ${pounds(d.cost_pence)}`).join(" · ")}</p>
     </div>
   );
 }

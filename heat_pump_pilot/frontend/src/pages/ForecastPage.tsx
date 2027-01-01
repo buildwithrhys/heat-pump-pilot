@@ -56,10 +56,10 @@ export default function ForecastPage() {
             <span title={GLOSSARY.plain_thermostat} style={{ "--c": css("--axis") } as React.CSSProperties}>With an ordinary thermostat<Term k="plain_thermostat" /></span>
           </div>
           <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={t.optimisation.predicted.map((p) => ({ x: p.start, label: dayhh(p.start), plan: p.t_in, base: p.t_in_baseline, heat: p.heat_kw }))} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+            <LineChart data={t.optimisation.predicted.map((p) => ({ x: p.start, label: dayhh(p.start), plan: p.t_in, base: p.t_in_baseline, heat: p.heat_kw }))} margin={{ top: 8, right: 26, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={grid} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: ink2 }} tickFormatter={(v, i) => tickIf(t.optimisation.predicted!.map((p) => ({ x: p.start })))(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
-              <YAxis tick={{ fontSize: 12, fill: ink2 }} axisLine={false} tickLine={false} width={34} domain={["auto", "auto"]} />
+              <XAxis dataKey="label" tick={{ fontSize: 13, fill: ink2 }} tickFormatter={(v, i) => tickIf(t.optimisation.predicted!.map((p) => ({ x: p.start })))(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
+              <YAxis tick={{ fontSize: 13, fill: ink2 }} axisLine={false} tickLine={false} width={42} domain={["auto", "auto"]} />
               <Tooltip formatter={(v, n) => [`${Number(v ?? 0).toFixed(1)} ${String(n) === "heat" ? "kW" : "°C"}`, String(n) === "plan" ? "Heat Pump Pilot plan" : String(n) === "base" ? "Plain thermostat" : "Heat output"]} labelFormatter={(_l, p) => (p?.[0] ? dayhh((p[0].payload as { x: string }).x) : "")} contentStyle={{ borderRadius: 8, fontSize: 13 }} />
               <Line type="monotone" dataKey="base" stroke={css("--axis")} strokeWidth={2} strokeDasharray="4 3" dot={false} />
               <Line type="monotone" dataKey="plan" stroke={css("--primary")} strokeWidth={2} dot={false} activeDot={{ r: 5 }} />
@@ -76,10 +76,10 @@ export default function ForecastPage() {
               <span style={{ "--c": css("--axis") } as React.CSSProperties}>Ordinary thermostat</span>
             </div>
             <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={t.optimisation.predicted.map((p) => ({ x: p.start, label: dayhh(p.start), plan: p.heat_kw, base: p.heat_kw_baseline }))} margin={{ top: 4, right: 12, left: 0, bottom: 0 }} barCategoryGap={1}>
+              <BarChart data={t.optimisation.predicted.map((p) => ({ x: p.start, label: dayhh(p.start), plan: p.heat_kw, base: p.heat_kw_baseline }))} margin={{ top: 4, right: 26, left: 0, bottom: 0 }} barCategoryGap={1}>
                 <CartesianGrid vertical={false} stroke={grid} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: ink2 }} tickFormatter={(v, i) => tickIf(t.optimisation.predicted!.map((p) => ({ x: p.start })))(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
-                <YAxis tickFormatter={(v) => `${v} kW`} tick={{ fontSize: 12, fill: ink2 }} axisLine={false} tickLine={false} width={48} />
+                <XAxis dataKey="label" tick={{ fontSize: 13, fill: ink2 }} tickFormatter={(v, i) => tickIf(t.optimisation.predicted!.map((p) => ({ x: p.start })))(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
+                <YAxis tickFormatter={(v) => `${v} kW`} tick={{ fontSize: 13, fill: ink2 }} axisLine={false} tickLine={false} width={62} />
                 <Tooltip formatter={(v, n) => [`${Number(v ?? 0).toFixed(1)} kW`, String(n) === "plan" ? "Heat Pump Pilot's plan" : "Ordinary thermostat"]} labelFormatter={(_l, p) => (p?.[0] ? dayhh((p[0].payload as { x: string }).x) : "")} contentStyle={{ borderRadius: 8, fontSize: 13 }} cursor={{ fill: grid, opacity: 0.5 }} />
                 <Bar dataKey="base" fill={css("--axis")} fillOpacity={0.6} radius={[2, 2, 0, 0]} />
                 <Bar dataKey="plan" fill={css("--primary")} radius={[2, 2, 0, 0]} />
@@ -93,10 +93,10 @@ export default function ForecastPage() {
               <span style={{ "--c": css("--axis") } as React.CSSProperties}>Ordinary thermostat</span>
             </div>
             <ResponsiveContainer width="100%" height={180}>
-              <BarChart data={t.optimisation.predicted.map((p) => ({ x: p.start, label: dayhh(p.start), plan: p.cost_p, base: p.cost_p_baseline ?? 0 }))} margin={{ top: 4, right: 12, left: 0, bottom: 0 }} barCategoryGap={1}>
+              <BarChart data={t.optimisation.predicted.map((p) => ({ x: p.start, label: dayhh(p.start), plan: p.cost_p, base: p.cost_p_baseline ?? 0 }))} margin={{ top: 4, right: 26, left: 0, bottom: 0 }} barCategoryGap={1}>
                 <CartesianGrid vertical={false} stroke={grid} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: ink2 }} tickFormatter={(v, i) => tickIf(t.optimisation.predicted!.map((p) => ({ x: p.start })))(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
-                <YAxis tickFormatter={(v) => `${v}p`} tick={{ fontSize: 12, fill: ink2 }} axisLine={false} tickLine={false} width={40} />
+                <XAxis dataKey="label" tick={{ fontSize: 13, fill: ink2 }} tickFormatter={(v, i) => tickIf(t.optimisation.predicted!.map((p) => ({ x: p.start })))(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
+                <YAxis tickFormatter={(v) => `${v}p`} tick={{ fontSize: 13, fill: ink2 }} axisLine={false} tickLine={false} width={46} />
                 <Tooltip formatter={(v, n) => [`${Number(v ?? 0).toFixed(1)}p`, String(n) === "plan" ? "Heat Pump Pilot's plan" : "Ordinary thermostat"]} labelFormatter={(_l, p) => (p?.[0] ? dayhh((p[0].payload as { x: string }).x) : "")} contentStyle={{ borderRadius: 8, fontSize: 13 }} cursor={{ fill: grid, opacity: 0.5 }} />
                 <Bar dataKey="base" fill={css("--axis")} fillOpacity={0.6} radius={[2, 2, 0, 0]} />
                 <Bar dataKey="plan" fill={css("--primary")} radius={[2, 2, 0, 0]} />
@@ -119,10 +119,10 @@ export default function ForecastPage() {
           {pb?.in_use && <span style={{ "--c": css("--foreground") } as React.CSSProperties} title={tip("heating_rate")}>What extra heating would really cost, with your battery and solar</span>}
         </div>
         <ResponsiveContainer width="100%" height={220}>
-          <ComposedChart data={prices} margin={{ top: 4, right: 12, left: 0, bottom: 0 }} barCategoryGap={1}>
+          <ComposedChart data={prices} margin={{ top: 4, right: 26, left: 0, bottom: 0 }} barCategoryGap={1}>
             <CartesianGrid vertical={false} stroke={grid} />
-            <XAxis dataKey="label" tick={{ fontSize: 11, fill: ink2 }} tickFormatter={(v, i) => tickIf(prices)(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
-            <YAxis tickFormatter={(v) => `${v}p`} tick={{ fontSize: 12, fill: ink2 }} axisLine={false} tickLine={false} width={40} />
+            <XAxis dataKey="label" tick={{ fontSize: 13, fill: ink2 }} tickFormatter={(v, i) => tickIf(prices)(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
+            <YAxis tickFormatter={(v) => `${v}p`} tick={{ fontSize: 13, fill: ink2 }} axisLine={false} tickLine={false} width={46} />
             <Tooltip formatter={(v, n, p) => n === "heating" ? [`${Number(v ?? 0).toFixed(2)} p/kWh, ${SOURCE[(p.payload as { source: string }).source] ?? ""}`, "Extra heating would cost"] : [`${Number(v ?? 0).toFixed(2)} p/kWh`, CLASS_LABEL[(p.payload as { cls: string }).cls]]} labelFormatter={(_l, p) => (p?.[0] ? dayhh((p[0].payload as { x: string }).x) : "")} contentStyle={{ borderRadius: 8, fontSize: 13 }} cursor={{ fill: grid, opacity: 0.5 }} />
             <Bar dataKey="rate" radius={[2, 2, 0, 0]}>
               {prices.map((p, i) => <Cell key={i} fill={colour[p.cls]} fillOpacity={p.assumed ? 0.45 : 1} stroke={p.assumed ? colour[p.cls] : undefined} strokeDasharray={p.assumed ? "3 2" : undefined} />)}
@@ -142,10 +142,10 @@ export default function ForecastPage() {
       <div className="section chart">
         <h4>Outdoor temperature forecast (°C)</h4>
         <ResponsiveContainer width="100%" height={200}>
-          <LineChart data={wx} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+          <LineChart data={wx} margin={{ top: 8, right: 26, left: 0, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke={grid} />
-            <XAxis dataKey="label" tick={{ fontSize: 11, fill: ink2 }} tickFormatter={(v, i) => tickIf(wx)(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
-            <YAxis tick={{ fontSize: 12, fill: ink2 }} axisLine={false} tickLine={false} width={34} domain={["auto", "auto"]} />
+            <XAxis dataKey="label" tick={{ fontSize: 13, fill: ink2 }} tickFormatter={(v, i) => tickIf(wx)(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
+            <YAxis tick={{ fontSize: 13, fill: ink2 }} axisLine={false} tickLine={false} width={42} domain={["auto", "auto"]} />
             <Tooltip formatter={(v) => [`${Number(v ?? 0).toFixed(1)} °C`, "Forecast"]} labelFormatter={(_l, p) => (p?.[0] ? dayhh((p[0].payload as { x: string }).x) : "")} contentStyle={{ borderRadius: 8, fontSize: 13 }} />
             <Line type="monotone" dataKey="temp" stroke={css("--s1")} strokeWidth={2} dot={false} activeDot={{ r: 5 }} />
           </LineChart>
@@ -155,10 +155,10 @@ export default function ForecastPage() {
       <div className="section chart">
         <h4>Solar generation forecast (kW): expected, with the likely range shaded<Term k="solar_band" /></h4>
         <ResponsiveContainer width="100%" height={200}>
-          <AreaChart data={pv} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+          <AreaChart data={pv} margin={{ top: 8, right: 26, left: 0, bottom: 0 }}>
             <CartesianGrid vertical={false} stroke={grid} />
-            <XAxis dataKey="label" tick={{ fontSize: 11, fill: ink2 }} tickFormatter={(v, i) => tickIf(pv)(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
-            <YAxis tick={{ fontSize: 12, fill: ink2 }} axisLine={false} tickLine={false} width={34} />
+            <XAxis dataKey="label" tick={{ fontSize: 13, fill: ink2 }} tickFormatter={(v, i) => tickIf(pv)(i) ?? v} interval={0} axisLine={{ stroke: grid }} tickLine={false} />
+            <YAxis tick={{ fontSize: 13, fill: ink2 }} axisLine={false} tickLine={false} width={42} />
             <Tooltip formatter={(v, n) => [`${Number(v ?? 0).toFixed(2)} kW`, String(n) === "pv" ? "Expected" : String(n) === "hi" ? "High end of likely range" : "Low end of likely range"]} labelFormatter={(_l, p) => (p?.[0] ? hhmm((p[0].payload as { x: string }).x) : "")} contentStyle={{ borderRadius: 8, fontSize: 13 }} />
             <Area type="monotone" dataKey="hi" stroke="none" fill={css("--s7")} fillOpacity={0.15} />
             <Area type="monotone" dataKey="lo" stroke="none" fill={css("--surface")} fillOpacity={1} />

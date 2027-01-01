@@ -8,6 +8,8 @@ Most of this release is by [@cjcharles0](https://github.com/cjcharles0). Thank y
 
 - **The install button in the README works.** It pointed to an address that does not exist, so adding the repository that way failed.
 - **Electricity prices for any supplier.** If you are not with Octopus, enter your start times and prices on the Settings tab, for example `00:00 7.9, 05:00 26.5`. A change applies from today and does not rewrite what past days cost.
+- **A new look.** Clearer headings, larger text and figures, statuses you can tell apart at a glance, and the screens listed down the side with what Heat Pump Pilot is doing underneath. On a phone the screens are a bar along the bottom and the plan reads down the page instead of sideways. Light and dark both follow your device. The page no longer fetches its font from Google.
+- **Two homes on one Vaillant account are never mixed up.** Every reading now comes from one home: the one with the same name as your Home Assistant, or otherwise the one with most sensors. System health says which.
 - **Compare with oil as well as gas.** Choose the fuel on the Settings tab and enter your price per litre.
 - The README and documentation now link to where to report a problem, and say plainly which heat pumps have been tested.
 - **A sensor you choose on System health now shows as saved straight away.** Your choice was always stored, but the table kept showing the old sensor until you reloaded the page. The row now changes as soon as you click Use, with the new sensor's own reading. Before, the last value from the old sensor could be shown under the new sensor's name for a few minutes, here and on Overview.

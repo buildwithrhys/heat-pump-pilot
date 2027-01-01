@@ -68,6 +68,9 @@ export function EnergyFlow({ costs, title, days = 1 }: { costs: Costs; title: st
   const flowOf = (i: number) => links.filter((l) => l.target === i).reduce((a, l) => a + l.value, 0) || links.filter((l) => l.source === i).reduce((a, l) => a + l.value, 0);
   const sources = [["From the grid", C.grid, gridToHp], ["From solar / battery", C.onsite, onsite], ["From outside air", C.air, freeAir], ["Heat pump output", C.hp, outputs]].filter(([, , v]) => (v as number) > 0.05) as [string, string, number][];
 
+  // on a phone the two sides' labels would meet in the middle, so they are shortened
+  const narrow = window.innerWidth < 600;
+  const SHORT: Record<string, string> = { "Free heat from outside air": "Outside air", "Grid electricity": "Grid", "Space heating": "Heating", "Solar / battery electricity": "Solar / battery", "Standby and backup heater": "Standby" };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const Node = (props: any) => {
     const { x, y, width, height, index, payload } = props as { x: number; y: number; width: number; height: number; index: number; payload: { name: string; colour: string } };
@@ -79,8 +82,8 @@ export function EnergyFlow({ costs, title, days = 1 }: { costs: Costs; title: st
       <g>
         {nodeTip ? <title>{nodeTip}</title> : null}
         <rect x={x} y={y} width={width} height={Math.max(height, 1)} fill={payload.colour} rx={2} />
-        <text x={isHub ? x + width / 2 : right ? x - 6 : x + width + 6} y={isHub ? y - 6 : y + height / 2} textAnchor={isHub ? "middle" : right ? "end" : "start"} dominantBaseline={isHub ? "auto" : "middle"} fontSize={12} fill={ink}>
-          {payload.name}
+        <text x={isHub ? x + width / 2 : right ? x - 6 : x + width + 6} y={isHub ? y - 6 : y + height / 2} textAnchor={isHub ? "middle" : right ? "end" : "start"} dominantBaseline={isHub ? "auto" : "middle"} fontSize={13} fill={ink}>
+          {narrow ? SHORT[payload.name] ?? payload.name : payload.name}
           <tspan fill={ink2}> {kwh(flowOf(index))} kWh</tspan>
         </text>
       </g>
@@ -98,7 +101,7 @@ export function EnergyFlow({ costs, title, days = 1 }: { costs: Costs; title: st
       <h4>{title}</h4>
       <div className="legend">{sources.map(([label, colour]) => <span key={label} style={{ "--c": colour } as React.CSSProperties}>{label}</span>)}</div>
       <ResponsiveContainer width="100%" height={280}>
-        <Sankey data={data} nodePadding={26} nodeWidth={12} margin={{ top: 24, right: 170, bottom: 8, left: 170 }} node={Node} link={Link} linkCurvature={0.55} iterations={32}>
+        <Sankey data={data} nodePadding={26} nodeWidth={12} margin={{ top: 24, right: 8, bottom: 10, left: 8 }} node={Node} link={Link} linkCurvature={0.55} iterations={32}>
           <Tooltip formatter={(v) => [`${kwh(Number(v))} kWh`, ""]} contentStyle={{ borderRadius: 8, fontSize: 13 }} />
         </Sankey>
       </ResponsiveContainer>
@@ -106,7 +109,7 @@ export function EnergyFlow({ costs, title, days = 1 }: { costs: Costs; title: st
         For every 1 kWh of electricity, the heat pump delivered {kwh(ratio)} kWh of heat; {kwh(freePerKwh)} kWh of that came free from the outside air.
         {imp > 0 && costs.whole_home_import.plausible !== false ? ` ${importCovers ? "The" : "Over the hours that have smart meter readings, the"} heat pump used ${kwh(hpInImport)} kWh against ${kwh(imp)} kWh bought by the whole home${importCovers ? (days === 1 ? " today" : ` over ${days} days`) : days > 1 ? ` (${importDays} of ${days} days so far)` : ""}.` : imp > 0 ? " Whole-home import is not shown because its data looks wrong; see System health." : ""}
       </p>
-      <p className="muted" style={{ fontSize: 12, margin: "2px 8px 4px" }}>
+      <p className="muted" style={{ fontSize: 13, margin: "2px 8px 4px" }}>
         Free heat from outside air is heat delivered minus electricity used. Heat pump energy figures are Vaillant's own estimates, accurate to a few percent but not a billing meter.
       </p>
     </div>

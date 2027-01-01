@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChartLine, HeartPulse, House, PoundSterling, Settings, Zap, type LucideIcon } from "lucide-react";
 import { api, MODE_LABEL, type Overview } from "./api";
 import OverviewPage from "./pages/OverviewPage";
 import CostsPage from "./pages/CostsPage";
@@ -7,12 +8,21 @@ import SystemPage from "./pages/SystemPage";
 import TariffsPage from "./pages/TariffsPage";
 import SettingsPage from "./pages/SettingsPage";
 
-const TABS = ["Overview", "Energy costs", "Forecast", "Tariffs", "System health", "Settings"] as const;
-type Tab = (typeof TABS)[number];
+/** Each screen: its name, the short one the phone bar has room for, and the line under its title. */
+const SCREENS: { name: string; short: string; icon: LucideIcon; about: string }[] = [
+  { name: "Overview", short: "Overview", icon: House, about: "How your heating is running and what it has cost today" },
+  { name: "Energy costs", short: "Costs", icon: PoundSterling, about: "What the heat pump used, delivered and cost" },
+  { name: "Forecast", short: "Forecast", icon: ChartLine, about: "The next day's weather, prices and heating" },
+  { name: "Tariffs", short: "Tariffs", icon: Zap, about: "Your electricity prices, and how others compare" },
+  { name: "System health", short: "Health", icon: HeartPulse, about: "What is being read, and how far the learning has got" },
+  { name: "Settings", short: "Settings", icon: Settings, about: "Control, prices and comparisons" },
+];
+type Tab = string;
+const known = (t: string | null): Tab => (SCREENS.some((x) => x.name === t) ? (t as Tab) : "Overview");
 
 export default function App() {
   const [tab, setTab] = useState<Tab>(() => {
-    try { return (localStorage.getItem("heat_pump_pilot.tab") as Tab) || "Overview"; } catch { return "Overview"; }
+    try { return known(localStorage.getItem("heat_pump_pilot.tab")); } catch { return "Overview"; }
   });
   const [meta, setMeta] = useState<Pick<Overview, "data_mode" | "operating_mode" | "control_enabled"> | null>(null);
   const [newVersion, setNewVersion] = useState<string | null>(null);
@@ -23,7 +33,7 @@ export default function App() {
   }, []);
   useEffect(() => {
     api.overview().then((o) => setMeta(o)).catch(() => setMeta(null));
-    const onTab = (e: Event) => setTab((e as CustomEvent<string>).detail as Tab);
+    const onTab = (e: Event) => setTab(known((e as CustomEvent<string>).detail));
     const onMode = (e: Event) => { const d = (e as CustomEvent<{ mode: string; control: boolean }>).detail; setMeta((m) => (m ? { ...m, operating_mode: d.mode, control_enabled: d.control } : m)); };
     window.addEventListener("heat_pump_pilot:tab", onTab);
     window.addEventListener("heat_pump_pilot:mode", onMode);
@@ -31,14 +41,36 @@ export default function App() {
   }, []);
   const pick = (t: Tab) => { setTab(t); try { localStorage.setItem("heat_pump_pilot.tab", t); } catch { /* ignore */ } };
 
+  const screen = SCREENS.find((x) => x.name === tab) ?? SCREENS[0];
+  useEffect(() => { window.scrollTo(0, 0); }, [tab]);
+
   return (
     <div className="shell">
-      <header className="top">
-        <h1>Heat Pump Pilot</h1>
+      <aside className="side">
+        <div className="brand"><img src="./favicon.svg" alt="" /><span>Heat Pump Pilot</span></div>
+        <nav aria-label="Screens">
+          {SCREENS.map(({ name, short, icon: Icon }) => (
+            <button key={name} type="button" className={name === tab ? "active" : ""} aria-current={name === tab ? "page" : undefined} aria-label={name} onClick={() => pick(name)}>
+              <Icon aria-hidden="true" /><span className="long">{name}</span><span className="short">{short}</span>
+            </button>
+          ))}
+        </nav>
         {meta && (
-          <span className="mode">
+          <dl className="status">
+            <div><dt>Mode</dt><dd>{MODE_LABEL[meta.operating_mode] ?? meta.operating_mode}</dd></div>
+            <div><dt>Data</dt><dd>{meta.data_mode === "simulated" ? "Simulated" : "Live"}</dd></div>
+            <div><dt>Heating</dt><dd className={meta.control_enabled ? "on" : ""}>{meta.control_enabled ? "Being controlled" : "Not being controlled"}</dd></div>
+          </dl>
+        )}
+      </aside>
+      <main className="sheet">
+      <header className="top">
+        <h1>{screen.name}</h1>
+        <p>{screen.about}</p>
+        {meta && (
+          <p className="mode">
             {meta.data_mode === "simulated" ? "Simulated data" : "Live data"} · {MODE_LABEL[meta.operating_mode] ?? meta.operating_mode} · {meta.control_enabled ? "controlling the heating" : "not controlling the heating"}
-          </span>
+          </p>
         )}
       </header>
       {newVersion !== null && (
@@ -47,17 +79,13 @@ export default function App() {
           <button type="button" className="linkish" onClick={() => window.location.reload()}>Reload to see the new version</button>
         </p>
       )}
-      <nav className="tabs" aria-label="Sections">
-        {TABS.map((t) => (
-          <button key={t} className={t === tab ? "active" : ""} onClick={() => pick(t)}>{t}</button>
-        ))}
-      </nav>
       {tab === "Overview" && <OverviewPage />}
       {tab === "Energy costs" && <CostsPage />}
       {tab === "Forecast" && <ForecastPage />}
       {tab === "Tariffs" && <TariffsPage />}
       {tab === "System health" && <SystemPage />}
       {tab === "Settings" && <SettingsPage />}
+      </main>
     </div>
   );
 }

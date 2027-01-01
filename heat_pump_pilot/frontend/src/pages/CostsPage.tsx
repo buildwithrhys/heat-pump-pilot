@@ -79,13 +79,13 @@ export default function CostsPage() {
       {(s.space_heating.balance?.days_flagged.length ?? 0) > 0 && (
         <p className="sources-line">Efficiency and heat figures leave out {s.space_heating.balance!.days_flagged.length} {s.space_heating.balance!.days_flagged.length === 1 ? "day" : "days"} whose heat pump figures do not add up ({s.space_heating.balance!.days_flagged.map((f) => ukDate(f.date)).join(", ")}).<Term k="balance_check" /></p>
       )}
-      <div className="grid">
+      <div className="grid six">
         <div className="card"><h3>Space heating</h3><div className="big">{pounds(s.space_heating.cost_pence)}</div><div className="sub">{num(s.space_heating.kwh_electric, 1, " kWh")} of electricity became {num(s.space_heating.kwh_heat, 1, " kWh")} of heat · {s.space_heating.cop != null ? <>COP {num(s.space_heating.cop, 2)}</> : "efficiency not shown: figures do not add up"}<Term k={s.space_heating.cop != null ? "cop" : "balance_check"} /></div></div>
         <div className="card"><h3>Hot water</h3><div className="big">{pounds(s.hot_water.cost_pence)}</div><div className="sub">{num(s.hot_water.kwh_electric, 1, " kWh")} of electricity became {num(s.hot_water.kwh_heat, 1, " kWh")} of heat · {s.hot_water.cop != null ? <>COP {num(s.hot_water.cop, 2)}</> : "efficiency not shown: figures do not add up"}<Term k={s.hot_water.cop != null ? "cop" : "balance_check"} /></div></div>
         <div className="card"><h3>Heat pump total</h3><div className="big">{pounds(s.heat_pump_total.cost_pence)}</div><div className="sub">{num(s.heat_pump_total.kwh_electric, 1, " kWh")} including backup heater {num(s.auxiliary.kwh_electric, 2, " kWh")} and standby {num(s.standby.kwh_electric, 2, " kWh")}<span className="tag" title={tip("modelled")}>standby modelled</span></div></div>
         <div className="card"><h3>Cost of heat<Term k="useful_heat_cost" /></h3><div className="big">{s.space_heating.pence_per_kwh_heat != null ? `${s.space_heating.pence_per_kwh_heat.toFixed(1)}p` : "–"}</div><div className="sub">per kWh of heat into the house, space heating; hot water {s.hot_water.pence_per_kwh_heat != null ? `${s.hot_water.pence_per_kwh_heat.toFixed(1)}p` : "–"}</div></div>
         {s.whole_home_import.plausible === false ? (
-          <div className="card urgent"><h3>Whole home import</h3><div className="big" style={{ fontSize: "1.1rem" }}>Data looks wrong</div><div className="sub">{num(s.whole_home_import.kwh, 0, " kWh")} is above the {num(s.whole_home_import.limit_kwh, 0, " kWh")} bound for this period. <button type="button" className="linkish" onClick={() => goToTab("System health")}>See System health</button></div></div>
+          <div className="card urgent"><h3>Whole home import</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>Data looks wrong</div><div className="sub">{num(s.whole_home_import.kwh, 0, " kWh")} is above the {num(s.whole_home_import.limit_kwh, 0, " kWh")} bound for this period. <button type="button" className="linkish" onClick={() => goToTab("System health")}>See System health</button></div></div>
         ) : s.whole_home_import.days_with_data === 0 ? (
           <div className="card"><h3>Whole home import</h3><div className="big">–</div><div className="sub">no readings for this period yet; smart meter readings usually arrive the next day</div></div>
         ) : (
@@ -104,10 +104,10 @@ export default function CostsPage() {
         <h4>Daily heat pump cost</h4>
         <div className="legend"><span style={{ "--c": c1 } as React.CSSProperties}>Space heating</span><span style={{ "--c": c2 } as React.CSSProperties}>Hot water</span></div>
         <ResponsiveContainer width="100%" height={260}>
-          <BarChart data={rows} margin={{ top: 4, right: 12, left: 0, bottom: 0 }} barCategoryGap="30%">
+          <BarChart data={rows} margin={{ top: 4, right: 26, left: 0, bottom: 0 }} barCategoryGap="30%">
             <CartesianGrid vertical={false} stroke={grid} />
-            <XAxis dataKey="date" tick={{ fontSize: 12, fill: ink2 }} axisLine={{ stroke: grid }} tickLine={false} />
-            <YAxis tickFormatter={(v) => `£${v}`} tick={{ fontSize: 12, fill: ink2 }} axisLine={false} tickLine={false} width={44} />
+            <XAxis dataKey="date" tick={{ fontSize: 13, fill: ink2 }} axisLine={{ stroke: grid }} tickLine={false} />
+            <YAxis tickFormatter={(v) => `£${v}`} tick={{ fontSize: 13, fill: ink2 }} axisLine={false} tickLine={false} width={44} />
             <Tooltip formatter={(v, n) => [`£${Number(v ?? 0).toFixed(2)}`, String(n) === "heating" ? "Space heating" : "Hot water"]} contentStyle={{ borderRadius: 8, fontSize: 13 }} cursor={{ fill: grid, opacity: 0.5 }} />
             <Bar dataKey="heating" stackId="a" fill={c1} stroke={css("--surface")} strokeWidth={2} />
             <Bar dataKey="hotwater" stackId="a" fill={c2} stroke={css("--surface")} strokeWidth={2} radius={[4, 4, 0, 0]} />
@@ -139,7 +139,7 @@ export default function CostsPage() {
           </tbody>
         </table>
       </div>
-      <p className="muted" style={{ fontSize: "0.82rem" }}>Electricity is priced at the half-hourly rate in force when it was used{s.tariff_code?.includes("INTELLI") ? ", including confirmed Intelligent Octopus dispatch periods" : ""}. Heating and hot water costs never include the standing charge, which is a fixed amount per day whatever you use; it is shown once, at the full daily rate, under whole home import.</p>
+      <p className="muted" style={{ fontSize: 13 }}>Electricity is priced at the half-hourly rate in force when it was used{s.tariff_code?.includes("INTELLI") ? ", including confirmed Intelligent Octopus dispatch periods" : ""}. Heating and hot water costs never include the standing charge, which is a fixed amount per day whatever you use; it is shown once, at the full daily rate, under whole home import.</p>
     </>
   );
 }

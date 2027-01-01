@@ -49,7 +49,7 @@ export function HeatingCurveCheck() {
   const beforeAfter = ba ? (
     <div className={`card ${ba.efficiency_change_pct != null && ba.efficiency_change_pct > 0 ? "info" : ""}`}>
       <h3>Since your last change<Term k="curve_before_after" /></h3>
-      <div className="big" style={ba.status !== "ok" ? { fontSize: "1.1rem" } : undefined}>
+      <div className="big" style={ba.status !== "ok" ? { fontSize: 18, lineHeight: "24px" } : undefined}>
         {ba.status === "ok" && ba.efficiency_change_pct != null ? `${ba.efficiency_change_pct > 0 ? "+" : ""}${ba.efficiency_change_pct.toFixed(0)}% efficiency` : "Measuring"}
       </div>
       <div className="sub" title={ba.before && ba.after ? `Average COP ${num(ba.before.cop, 2)} the week before; ${num(ba.after.cop, 2)} since, against ${num(ba.expected_cop_after ?? null, 2)} expected for the weather.` : undefined}>
@@ -93,7 +93,7 @@ export function HeatingCurveCheck() {
         <div className="grid">
           <div className="card">
             <h3>Heating curve<Term k="heating_curve" /></h3>
-            <div className="big" style={{ fontSize: "1.1rem" }}>{c.since_change ? "Checking the new setting" : "Waiting for data"}</div>
+            <div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{c.since_change ? "Checking the new setting" : "Waiting for data"}</div>
             <div className="sub">{c.reason}</div>
           </div>
           {beforeAfter}
@@ -145,10 +145,10 @@ export function HeatingCurveCheck() {
             <span style={{ ["--c" as string]: css("--axis") }} title={tip("needed_flow")}>What your house needs (including a 1 °C margin)</span>
           </div>
           <ResponsiveContainer width="100%" height={240}>
-            <ComposedChart data={c.chart} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+            <ComposedChart data={c.chart} margin={{ top: 8, right: 26, left: 0, bottom: 0 }}>
               <CartesianGrid stroke={grid} vertical={false} />
-              <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} tick={{ fontSize: 11, fill: ink2 }} tickFormatter={(v) => `${v} °C`} axisLine={{ stroke: grid }} tickLine={false} />
-              <YAxis tick={{ fontSize: 11, fill: ink2 }} width={36} axisLine={false} tickLine={false} domain={["auto", "auto"]} />
+              <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} tick={{ fontSize: 13, fill: ink2 }} tickFormatter={(v) => `${v} °C`} axisLine={{ stroke: grid }} tickLine={false} />
+              <YAxis tick={{ fontSize: 13, fill: ink2 }} width={36} axisLine={false} tickLine={false} domain={["auto", "auto"]} />
               <Tooltip formatter={(v, n) => [`${Number(v).toFixed(1)} °C`, n === "now" ? "Asked for now" : n === "suggested" ? "With the suggestion" : "House needs"]} labelFormatter={(v) => `${v} °C outside`} />
               <Line type="monotone" dataKey="now" stroke={css("--s2")} strokeWidth={2} dot={false} />
               {c.direction !== "keep" && <Line type="monotone" dataKey="suggested" stroke={css("--s1")} strokeWidth={2} dot={false} />}
@@ -172,7 +172,7 @@ export function HeatingCurveCheck() {
                   <td>{s.label}<Term k={termFor[s.key]} /></td>
                   <td>{fmt(s.key, s.now)}</td>
                   <td>{s.suggested != null ? fmt(s.key, s.suggested) : "no change"}</td>
-                  <td style={{ maxWidth: 360 }}>{s.why}</td>
+                  <td className="why" style={{ maxWidth: 360 }}>{s.why}</td>
                   <td style={{ whiteSpace: "nowrap" }}>
                     {w && s.suggested != null && <button type="button" className="chip primary" onClick={() => setPending({ setting: s, value: s.suggested! })}>Change to {fmt(s.key, s.suggested)}</button>}
                     {w && last?.can_undo && (

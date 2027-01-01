@@ -1,13 +1,13 @@
 import { num, type HeatLoss, type HeatPump, type EndUseEfficiency } from "../api";
 
 /** Small "i" with a browser tooltip, for units and terms. */
-const Info = ({ text }: { text: string }) => <span title={text} aria-label={text} style={{ cursor: "help", marginLeft: 6, color: "var(--tertiary)", fontSize: 11, border: "1px solid var(--border)", borderRadius: "50%", padding: "0 5px" }}>i</span>;
+const Info = ({ text }: { text: string }) => <span title={text} aria-label={text} style={{ cursor: "help", marginLeft: 6, color: "var(--tertiary)", fontSize: 13, border: "1px solid var(--border)", borderRadius: "50%", padding: "0 5px" }}>i</span>;
 
 function Waiting({ title, reason, tip }: { title: string; reason?: string; tip: string }) {
   return (
     <div className="card">
       <h3>{title}<Info text={tip} /></h3>
-      <div className="big" style={{ fontSize: "1.1rem" }}>Waiting for data</div>
+      <div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>Waiting for data</div>
       <div className="sub">{reason}</div>
     </div>
   );
@@ -46,7 +46,7 @@ export function YourHouse({ hl, hp }: { hl: HeatLoss; hp: HeatPump }) {
       {ok && (
         <div className="card">
           <h3>Based on<Info text={hl.model_type === "daily_balance" ? `Complete days with the heating on. Heat Pump Pilot compares how much heat each day needed with how cold it was outside.` : `Half-hour readings where indoor temperature, outdoor temperature and heat delivered were all present. Heating ran ${num(hl.heating_hours, 0)} hours in the window.`} /></h3>
-          <div className="big" style={{ fontSize: "1.1rem" }}>{hl.samples.toLocaleString("en-GB")} {hl.model_type === "daily_balance" ? "days with the heating on" : "half-hour readings"}</div>
+          <div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{hl.samples.toLocaleString("en-GB")} {hl.model_type === "daily_balance" ? "days with the heating on" : "half-hour readings"}</div>
           <div className="sub">{hl.model_type === "daily_balance" ? `from the last ${hl.lookback_days} days` : `over ${hl.days_with_data} ${hl.days_with_data === 1 ? "day" : "days"} (looks back ${hl.lookback_days} days)`}{hl.outdoor_range_c ? `, ${hl.model_type === "daily_balance" ? "averaging " : ""}${hl.outdoor_range_c[0]} to ${hl.outdoor_range_c[1]} °C outside` : ""}</div>
         </div>
       )}

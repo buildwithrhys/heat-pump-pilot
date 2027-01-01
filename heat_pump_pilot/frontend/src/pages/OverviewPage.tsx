@@ -6,6 +6,8 @@ import { Term, tip } from "../glossary";
 import { YourHouse } from "./house";
 import { HeatingCurveCheck } from "./curve";
 
+/** A state as Vaillant sends it ("HOT_WATER") in ordinary words. */
+const sentence = (s: string) => (/^[A-Z_ ]+$/.test(s) ? s.charAt(0) + s.slice(1).toLowerCase().replace(/_/g, " ") : s);
 const ago = (min: number | undefined) => (min == null ? "" : min < 1 ? "just now" : min < 90 ? `${Math.round(min)} min ago` : `${(min / 60).toFixed(1)} h ago`);
 
 function Tile({ title, reading, unit = "", dp = 1, sub, term }: { title: string; reading: Reading | null | undefined; unit?: string; dp?: number; sub?: string; term?: string }) {
@@ -17,7 +19,7 @@ function Tile({ title, reading, unit = "", dp = 1, sub, term }: { title: string;
   return (
     <div className="card" title={tipText}>
       <h3>{title}{term ? <Term k={term} /> : null}</h3>
-      <div className="big">{reading?.text && v == null ? reading.text : num(v ?? null, dp, unit)}</div>
+      <div className="big">{reading?.text && v == null ? sentence(reading.text) : num(v ?? null, dp, unit)}</div>
       <div className="sub">
         {sub ?? (reading ? (reading.freshness === "telemetry" ? `read ${ago(reading.age_minutes)}` : "current") : "no data")}
         {reading?.stale && <span className="tag bad" title={tipText}>{reading.freshness === "telemetry" ? `stale: last read ${ago(reading.age_minutes)}` : "may be out of date"}</span>}
@@ -52,7 +54,7 @@ export default function OverviewPage() {
   const t = o.today;
   return (
     <>
-      <div className="grid">
+      <div className="grid six">
         <Tile title="Indoor" reading={o.indoor_temperature} unit=" °C" sub={o.indoor_setpoint?.value != null ? `setpoint ${o.indoor_setpoint.value.toFixed(1)} °C` : undefined} />
         <Tile title="Outdoor" reading={o.outdoor_temperature} unit=" °C" />
         <Tile title="Heat pump" term="hp_state" reading={o.hp_operating_state} sub={o.hp_electrical_power?.value != null ? `drawing ${(o.hp_electrical_power.value * 1000).toFixed(0)} W now` : undefined} />
@@ -68,12 +70,12 @@ export default function OverviewPage() {
       <div className="section">
         <h2>Today so far</h2>
         <p className="sources-line">Heat pump energy figures are Vaillant's own estimates, not metered readings, and arrive one to two hours late<Term k="vaillant_estimate" />. Whole home import is metered<Term k="metered" />. <button type="button" className="linkish" onClick={() => goToTab("System health")}>Data quality by signal</button></p>
-        <div className="grid">
+        <div className="grid six">
           <CostTile title="Space heating" pence={t.space_heating.cost_pence} kwh={t.space_heating.kwh_electric} cop={t.space_heating.cop} quality={t.space_heating.quality} complete={t.space_heating.prices_complete} />
           <CostTile title="Hot water" pence={t.hot_water.cost_pence} kwh={t.hot_water.kwh_electric} cop={t.hot_water.cop} quality={t.hot_water.quality} complete={t.hot_water.prices_complete} />
           <CostTile title="Heat pump total" pence={t.heat_pump_total.cost_pence} kwh={t.heat_pump_total.kwh_electric} quality={t.space_heating.quality} />
           {t.whole_home_import.plausible === false ? (
-            <div className="card urgent"><h3>Whole home import</h3><div className="big" style={{ fontSize: "1.1rem" }}>Data looks wrong</div><div className="sub">{num(t.whole_home_import.kwh, 0, " kWh")} today is above the {num(t.whole_home_import.limit_kwh, 0, " kWh")} bound. <button type="button" className="linkish" onClick={() => goToTab("System health")}>See System health</button></div></div>
+            <div className="card urgent"><h3>Whole home import</h3><div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>Data looks wrong</div><div className="sub">{num(t.whole_home_import.kwh, 0, " kWh")} today is above the {num(t.whole_home_import.limit_kwh, 0, " kWh")} bound. <button type="button" className="linkish" onClick={() => goToTab("System health")}>See System health</button></div></div>
           ) : t.whole_home_import.days_with_data === 0 ? (
             <div className="card"><h3>Whole home import</h3><div className="big">–</div><div className="sub">no readings for today yet; smart meter readings usually arrive the next day</div></div>
           ) : (
@@ -90,14 +92,14 @@ export default function OverviewPage() {
             <div className="sub">{t.gas_equivalent.saving_pence >= 0 ? `heat pump ${pounds(t.gas_equivalent.saving_pence)} cheaper` : `heat pump ${pounds(-t.gas_equivalent.saving_pence)} dearer`} · modelled at {fuelPrice(t.gas_equivalent)}, {Math.round(t.gas_equivalent.boiler_efficiency * 100)}% boiler, {gasStandingLine(t.gas_equivalent)}</div>
           </div>
         </div>
-        {!t.reconciliation.reconciled && <p className="err" style={{ fontSize: 12 }}>Category totals do not reconcile (worst {t.reconciliation.worst_difference_kwh} kWh).</p>}
+        {!t.reconciliation.reconciled && <p className="err" style={{ fontSize: 13 }}>Category totals do not reconcile (worst {t.reconciliation.worst_difference_kwh} kWh).</p>}
       </div>
 
       <div className="section">
         <h2>What Heat Pump Pilot would do</h2>
         <div className="card">
           <h3>{o.next_action.state === "now" ? "Now" : "Next"}{o.operating_mode === "monitor" ? <span className="tag" title={tip("monitor_plan")}>Monitor mode: shown only, nothing acts</span> : o.operating_mode === "shadow" ? <span className="tag" title={tip("shadow_plan")}>Shadow mode: this plan is saved and scored</span> : <span className="tag measured">acting on this plan</span>}</h3>
-          <div className="big" style={{ fontSize: "1.1rem" }}>{o.next_action.kind === "none" ? "Nothing to shift" : o.next_action.label ?? o.next_action.kind}</div>
+          <div className="big" style={{ fontSize: 18, lineHeight: "24px" }}>{o.next_action.kind === "none" ? "Nothing to shift" : o.next_action.label ?? o.next_action.kind}</div>
           <div className="sub">{o.next_action.start && o.next_action.end ? `${when(o.next_action.start, o.next_action.end)} · ` : ""}{o.next_action.reason}</div>
         </div>
         <PlanList plan={o.plan} compact skipKey={o.next_action.start ? `${o.next_action.kind}|${o.next_action.start}` : undefined} />

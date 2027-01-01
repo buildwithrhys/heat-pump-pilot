@@ -76,6 +76,31 @@ def _vaillant_device(state: HAState) -> str | None:
     return state.unique_id.rsplit("_", 2)[0] if state.unique_id and vaillant_reading(state) else None
 
 
+_VAILLANT_HOME = re.compile(r"^mypyllant[_ ]([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})", re.I)
+
+
+def _vaillant_home(state: HAState) -> str | None:
+    """Which home a myVAILLANT entity belongs to. One Vaillant account can hold several."""
+    found = _VAILLANT_HOME.match(state.unique_id or "") if state.platform == "mypyllant" else None
+    return found[1].lower() if found else None
+
+
+def choose_vaillant_home(states: list[HAState]) -> tuple[str | None, int]:
+    """The one home to read, and how many there are. Energy from one house and temperatures from another would
+    give a confident but meaningless heat loss. The home named like this Home Assistant wins ("zone.home" carries
+    its name), then the one with most entities."""
+    homes: dict[str, list[str]] = {}
+    for s in states:
+        h = _vaillant_home(s)
+        if h and not s.disabled:
+            homes.setdefault(h, []).append(s.entity_id.lower())
+    if len(homes) < 2:
+        return None, len(homes)
+    here = next((str(s.attributes.get("friendly_name") or "") for s in states if s.entity_id == "zone.home"), "")
+    slug = re.sub(r"[^a-z0-9]+", "_", here.lower()).strip("_")
+    return max(sorted(homes), key=lambda h: (sum(bool(slug) and slug in e for e in homes[h]), len(homes[h]))), len(homes)
+
+
 def carries(state: HAState, spec: SignalSpec) -> bool:
     """Does the sensor's current reading match *spec*? Names only: whether it is live or enabled is beside the point."""
     eid = match_id(state)
@@ -156,6 +181,9 @@ def _score(state: HAState, spec: SignalSpec) -> tuple[float, str]:
 def propose_mappings(states: Iterable[HAState]) -> dict[Signal, list[tuple[HAState, float, str]]]:
     """For each signal, ranked candidate entities (best first)."""
     states = list(states)
+    home, _ = choose_vaillant_home(states)
+    if home:
+        states = [s for s in states if _vaillant_home(s) in (None, home)]
     out: dict[Signal, list[tuple[HAState, float, str]]] = {}
     # Homes differ: an indoor station, a boiler alongside, a second heat pump. All six heat pump figures must come
     # from one device, and only a heat pump takes heat from outside: the one reporting most of those readings wins.
@@ -295,7 +323,13 @@ def discover_capabilities(
         if gone:
             warnings.append(f"The myVAILLANT integration is not providing {', '.join(gone)}. If you disabled those energy sensors in Home Assistant, enable them again: "
                             "a disabled sensor is not fetched from Vaillant at all.")
-    ems = next((s for s in states if s.entity_id.endswith("energy_manager_state")), None)
+    home, n_homes = choose_vaillant_home(states)
+    if home:
+        zone = next((s for s in states if _vaillant_home(s) == home and s.domain == "climate"), None)
+        label = (zone.attributes.get("friendly_name") or zone.entity_id) if zone else "one of them"
+        warnings.append(f"Your Vaillant account has {n_homes} homes. Heat Pump Pilot reads only one, never a mixture: {label}. "
+                        "To use another, choose its sensors with Change below.")
+    ems = next((s for s in states if s.entity_id.endswith("energy_manager_state") and _vaillant_home(s) in (None, home or _vaillant_home(s))), None)
     if ems:
         warnings.append(
             f"Vaillant energy manager state is '{ems.state}'. If EnergyPLUS or EEBUS is switched on, it could act as a competing controller. Heat Pump Pilot stays read-only."
