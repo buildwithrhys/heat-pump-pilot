@@ -172,7 +172,7 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
     @app.get("/api/settings")
     async def get_settings_():
         p = plat()
-        return p.settings_store.describe(p.settings)
+        return p.settings_document()
 
     @app.put("/api/settings")
     async def put_settings(changes: dict = Body(...)):
@@ -207,7 +207,7 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
                 p.log_gate_change(s, p.settings.control_enabled, acknowledged, unmet)
         if (before_mode != p.settings.operating_mode and before_mode.value in ("balanced", "max_savings")) or (before_gate and not p.settings.control_enabled):
             await p.release_control("control switched off" if not p.settings.control_enabled else f"operating mode changed to {p.settings.operating_mode.value}")
-        return p.settings_store.describe(p.settings)
+        return p.settings_document()
 
     @app.get("/api/trial")
     async def trial(days: int = Query(28, ge=7, le=120)):
@@ -242,7 +242,7 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
         p._memo.clear()
         if before != p.settings.operating_mode and before.value in ("balanced", "max_savings"):
             await p.release_control("operating mode reset")
-        return p.settings_store.describe(p.settings)
+        return p.settings_document()
 
     @app.get("/api/samples")
     async def samples(signal: str, hours: int = Query(48, ge=1, le=24 * 60)):

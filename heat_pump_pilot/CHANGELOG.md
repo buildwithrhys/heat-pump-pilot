@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.4
+
+- **Settings hides what you do not need.** With Octopus, the boxes for typing your electricity prices are gone while your prices are being read. They come back if the prices stop arriving, and stay if you have typed your own.
+- **Boiler efficiency is a percentage.** Type 85 instead of 0.85. The value you had is kept.
+
 ## 0.10.3
 
 - **No more "502" errors after an update.** While Heat Pump Pilot starts, which takes about a minute, the page says so and carries on by itself.

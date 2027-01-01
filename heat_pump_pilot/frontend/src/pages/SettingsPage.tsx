@@ -4,7 +4,7 @@ import { announceMode, api, MODE_LABEL, type ClimateEntity, type Preconditions, 
 type Val = number | string | boolean | null;
 const GROUPS: { key: "control" | "prices" | "comparisons" | "advanced"; title: string; blurb: string }[] = [
   { key: "control", title: "Control", blurb: "Whether Heat Pump Pilot may act, on what, and how far." },
-  { key: "prices", title: "Electricity prices", blurb: "For suppliers other than Octopus, such as EDF. With the Octopus Energy integration set up, leave these empty." },
+  { key: "prices", title: "Electricity prices", blurb: "For suppliers other than Octopus, such as EDF. If you are with Octopus, set up the Octopus Energy integration in Home Assistant instead; this section goes away once your prices are found." },
   { key: "comparisons", title: "Comparisons", blurb: "Figures used for the gas or oil comparison and the survey check on the Overview." },
   { key: "advanced", title: "Advanced", blurb: "Rarely needed; the defaults suit most homes." },
 ];
@@ -14,6 +14,11 @@ const ORDER: Record<string, string[]> = {
   comparisons: ["comparison_fuel", "oil_price_p_per_litre", "gas_tariff", "gas_price_p_per_kwh", "gas_standing_charge_p_per_day", "boiler_efficiency", "survey_heat_loss_kw", "survey_outdoor_c", "heat_pump_rated_kw"],
   advanced: ["use_predbat", "publish_for_predbat", "design_outdoor_c"],
 };
+
+const scale = (f?: SettingsField) => (f?.percent ? 100 : 1);
+/** A stored value as the person sees it in the box. */
+const shown = (f: SettingsField | undefined, v: Val | undefined): string => (v == null ? "" : f?.percent ? String(Number((Number(v) * 100).toFixed(1))) : String(v));
+const limit = (f: SettingsField, v?: number) => (v == null ? undefined : Number((v * scale(f)).toFixed(2)));
 
 export default function SettingsPage() {
   const [doc, setDoc] = useState<SettingsDoc | null>(null);
@@ -28,7 +33,7 @@ export default function SettingsPage() {
 
   const adopt = (d: SettingsDoc) => {
     setDoc(d);
-    setDraft(Object.fromEntries(Object.entries(d.values).map(([k, v]) => [k, v == null ? "" : String(v)])));
+    setDraft(Object.fromEntries(Object.entries(d.values).map(([k, v]) => [k, shown(d.fields[k], v)])));
     announceMode(d.effective.operating_mode, d.effective.control_enabled && !!d.effective.climate_entity);
   };
   useEffect(() => {
@@ -42,24 +47,25 @@ export default function SettingsPage() {
   const commit = async (key: string, value: Val, extra: Record<string, Val> = {}) => {
     setErr(null);
     try { adopt(await api.saveSettings({ [key]: value, ...extra })); flash(key); }
-    catch (e) { setErr(String((e as Error).message)); setDraft((x) => ({ ...x, [key]: doc.values[key] == null ? "" : String(doc.values[key]) })); }
+    catch (e) { setErr(String((e as Error).message)); setDraft((x) => ({ ...x, [key]: shown(doc.fields[key], doc.values[key]) })); }
   };
   const check = (f: SettingsField, raw: string): string | null => {
     if (raw.trim() === "" && f.optional) return null;
     const v = Number(raw);
     if (raw.trim() === "" || Number.isNaN(v)) return "Enter a number";
-    if (f.min != null && v < f.min) return `Must be at least ${f.min}`;
-    if (f.max != null && v > f.max) return `Must be at most ${f.max}`;
+    const min = limit(f, f.min), max = limit(f, f.max), unit = f.percent ? "%" : "";
+    if (min != null && v < min) return `Must be at least ${min}${unit}`;
+    if (max != null && v > max) return `Must be at most ${max}${unit}`;
     return null;
   };
   const blurNumber = (key: string) => {
     const f = doc.fields[key];
     const raw = draft[key] ?? "";
-    const current = doc.values[key] == null ? "" : String(doc.values[key]);
+    const current = shown(f, doc.values[key]);
     if (raw === current) return;
     const problem = check(f, raw);
     if (problem) { setErr(`${f.label}: ${problem}`); return; }
-    commit(key, raw.trim() === "" ? null : Number(raw));
+    commit(key, raw.trim() === "" ? null : f.percent ? Number((Number(raw) / 100).toFixed(4)) : Number(raw));
   };
   const toggleGate = async (on: boolean) => {
     if (!on) { commit("control_enabled", false); return; }
@@ -161,7 +167,7 @@ export default function SettingsPage() {
     return (
       <div className="card" key={key}>
         <h3>{f.label}{f.unit ? <span className="muted"> ({f.unit})</span> : null}<Saved k={key} /></h3>
-        <input type="number" value={draft[key] ?? ""} min={f.min} max={f.max} step={f.step} placeholder={f.optional ? "not set" : undefined}
+        <input type="number" value={draft[key] ?? ""} min={limit(f, f.min)} max={limit(f, f.max)} step={limit(f, f.step)} placeholder={f.optional ? "not set" : undefined}
           onChange={(e) => setDraft((x) => ({ ...x, [key]: e.target.value }))} onBlur={() => blurNumber(key)} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
           style={{ width: "100%", font: "inherit", fontSize: 16, padding: "6px 10px", borderRadius: 8, border: "1px solid var(--field-edge)", background: "var(--field)", color: "var(--foreground)" }} />
         <div className="sub" style={{ marginTop: 8 }}>{f.help}</div>
@@ -175,7 +181,7 @@ export default function SettingsPage() {
         <strong>{MODE_LABEL[doc.effective.operating_mode] ?? doc.effective.operating_mode}</strong> · control {possible ? "on" : "off"} · climate entity: {entity ?? "none"}
       </p>
       {err && <div className="note urgent">{err}</div>}
-      {GROUPS.map((g) => (
+      {GROUPS.filter((g) => g.key !== "prices" || !doc.supplier_prices_read).map((g) => (
         <div className="section" key={g.key}>
           <h2>{g.title}</h2>
           <p className="muted" style={{ fontSize: 13, margin: "0 0 10px" }}>{g.blurb}</p>

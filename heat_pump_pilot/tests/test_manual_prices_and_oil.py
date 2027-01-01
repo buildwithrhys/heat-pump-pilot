@@ -119,6 +119,25 @@ def test_typed_prices_cost_the_history_and_a_later_change_does_not_rewrite_it(pl
     assert p.last_poll["tariff_code"] != MANUAL_CODE
 
 
+def test_price_boxes_are_hidden_only_while_the_suppliers_prices_are_read(plat):
+    p = plat
+    asyncio.run(p.poll_once())
+    assert p.settings_document()["supplier_prices_read"] is True
+
+    p.settings_store.update({"manual_rates": "20"}, p.settings)  # typed prices must stay visible, or they could not be cleared
+    assert p.supplier_prices_read() is False
+    p.settings_store.update({"manual_rates": None}, p.settings)
+
+    code = p.last_poll["tariff_code"]
+    p.last_poll["tariff_code"] = None  # no supplier found, although other tariffs' prices are stored for comparison
+    assert p.supplier_prices_read() is False
+
+    p.last_poll["tariff_code"] = code
+    with session_scope(p.settings.database_url) as s:  # the supplier's prices stopped arriving
+        s.query(m.TariffRateInterval).filter(m.TariffRateInterval.tariff_code == code, m.TariffRateInterval.end > p.clock.now()).delete()
+    assert p.supplier_prices_read() is False
+
+
 def test_oil_comparison(plat):
     p = plat
     day = (p.clock.now() - timedelta(days=3)).date()

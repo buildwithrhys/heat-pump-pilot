@@ -1254,6 +1254,23 @@ class Platform:
         return self._heating_curve_check(s, 14, now)
 
     # ------------------------------------------------------------------ control gate support
+    def settings_document(self) -> dict[str, Any]:
+        """The Settings tab's values and fields, plus whether the supplier's own prices are being read."""
+        return {**self.settings_store.describe(self.settings), "supplier_prices_read": self.supplier_prices_read()}
+
+    def supplier_prices_read(self) -> bool:
+        """True when the supplier's integration gives a price for right now, so there is nothing to type.
+
+        Looks only at the home's own tariff: prices looked up for tariff comparisons are stored in the same table.
+        """
+        code = self.last_poll.get("tariff_code")
+        if self.settings.manual_rates or not code or code == MANUAL_CODE:
+            return False
+        now = self.clock.now()
+        with session_scope(self.settings.database_url) as s:
+            return s.query(m.TariffRateInterval.id).filter(
+                m.TariffRateInterval.tariff_code == code, m.TariffRateInterval.start <= now, m.TariffRateInterval.end > now).first() is not None
+
     def climate_entities(self) -> dict[str, Any]:
         """climate.* entities seen at discovery, with the myVAILLANT zone first and suggested when it is the only one."""
         states = getattr(self.telemetry, "last_states", {}) or {}

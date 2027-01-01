@@ -119,12 +119,12 @@ Every proposal, change, failure and release is written to the control log, and t
 | Maximum setpoint offset | 1.0 °C | How far Heat Pump Pilot may move your setpoint either way. |
 | Hot water entity | none | Optional water_heater entity. Heat Pump Pilot raises its target during a planned reheat and restores it afterwards. |
 | Trial: alternate days | off | Alternates Heat Pump Pilot days and ordinary-thermostat days so the saving can be measured. Results on Energy costs. |
-| Your electricity prices | empty | For suppliers other than Octopus. Start times and prices, for example `00:00 7.9, 05:00 26.5`. Empty uses the Octopus integration. |
+| Your electricity prices | empty | For suppliers other than Octopus. Start times and prices, for example `00:00 7.9, 05:00 26.5`. Empty uses the Octopus integration. Hidden while your Octopus prices are being read. |
 | Electricity standing charge | empty | Used only with the prices above. |
 | Compare the heat pump with | Gas | Gas or heating oil. |
 | Heating oil price | 70p a litre | For the oil comparison. Put in what you paid at your last delivery. |
 | Gas tariff | Flexible Octopus | Prices for the "same heat" comparison, looked up from Octopus each day for your region, standing charge included. Flexible follows Ofgem's price cap, so it suits homes with no gas supply. Choose "My own price" to type the rate from your bill. |
-| Boiler efficiency | 0.85 | For the "same heat" comparison. |
+| Boiler efficiency | 85% | For the "same heat" comparison. |
 | Design outdoor temperature | from your region | The outdoor temperature heat loss is quoted at. |
 | Surveyed heat loss and its outdoor temperature | empty | From your installer's survey; used as a starting point and shown beside the learned figure. |
 | Heat pump rated output | empty | Nameplate kW, to show the margin over your heat loss. |

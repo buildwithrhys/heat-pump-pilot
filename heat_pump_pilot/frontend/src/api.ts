@@ -358,6 +358,8 @@ export interface SettingsField {
   max?: number;
   step?: number;
   unit?: string;
+  /** Stored as a fraction (0.85), shown and typed as a percentage (85). */
+  percent?: boolean;
   label: string;
   help: string;
 }
@@ -367,6 +369,7 @@ export interface SettingsDoc {
   fields: Record<string, SettingsField>;
   gate: { allow_control: boolean; climate_entity: string | null; control_possible: boolean; message: string | null };
   effective: { operating_mode: string; control_enabled: boolean; climate_entity: string | null };
+  supplier_prices_read?: boolean;
 }
 
 export interface MappingSignal {
