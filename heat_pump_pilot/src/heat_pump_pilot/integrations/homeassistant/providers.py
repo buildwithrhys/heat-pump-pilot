@@ -7,9 +7,10 @@ through a signal mapping. ``HAOctopusTariffProvider``, ``HAWeatherProvider`` and
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from ...domain import (
@@ -28,6 +29,7 @@ from ...domain import (
     TariffSnapshot,
     WeatherPoint,
 )
+from ...timeutils import LONDON
 from ..base import ProviderHealth
 from .client import HAClient, HAState
 from .discovery import carries, discover_capabilities, manual_candidates, vaillant_reading
@@ -220,6 +222,39 @@ class HATelemetryProvider:
                     out[mp.signal].append(Measurement(signal=mp.signal, ts=t0 + timedelta(hours=1), value=float(row["sum"]), quality=mp.quality,
                                                       provenance=mp.provenance, source_ref=f"{mp.entity_id}#hourly"))
             t = upto
+        return out
+
+    def _heating_device(self) -> str | None:
+        """The myVAILLANT unique id behind the heat delivered for heating, which names the home and the heat pump."""
+        for mp in self.mapping:
+            st = getattr(self, "last_states", {}).get(mp.entity_id)
+            if mp.signal == Signal.HP_HEAT_HEATING_KWH and st is not None and st.platform == "mypyllant" and st.unique_id:
+                return st.unique_id.lower().replace("-", "_")
+        return None
+
+    def can_fetch_history(self) -> bool:
+        return self._heating_device() is not None
+
+    async def vaillant_days(self, start: date, end: date) -> dict[str, float]:
+        """Heat delivered for heating on each day, in kWh, from Vaillant itself. At most 60 days at a time."""
+        uid = self._heating_device()
+        if uid is None:
+            return {}
+        r = await asyncio.wait_for(self.client.service_response("mypyllant", "export", {
+            "data": True, "resolution": "DAY", "start": f"{start} 00:00:00", "end": f"{end} 00:00:00"}), 300)
+        devices = r.get("export") or []
+        same = lambda x: str(x or "-").lower().replace("-", "_") in uid  # noqa: E731
+        homes = {d["device"]["system_id"] for d in devices if same(d["device"].get("device_uuid"))}  # an account can hold several homes
+        out: dict[str, float] = {}
+        for d in devices:
+            if d["device"]["system_id"] not in homes:
+                continue
+            for series in d["data"]:
+                if (series.get("operation_mode"), series.get("energy_type")) == ("HEATING", "HEAT_GENERATED"):
+                    for b in series["data"]:
+                        if b.get("value") is not None:
+                            day = datetime.fromisoformat(b["start_date"]).astimezone(LONDON).date().isoformat()
+                            out[day] = round(out.get(day, 0.0) + float(b["value"]) / 1000.0, 3)
         return out
 
     def set_overrides(self, overrides: dict[str, dict[str, Any]], report: CapabilityReport | None = None) -> CapabilityReport | None:

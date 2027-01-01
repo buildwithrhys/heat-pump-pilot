@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.0
+
+- **Learn your house on day one (Vaillant).** Vaillant keeps a record of the heat your heat pump has delivered. Press "Get my past energy from Vaillant" on the Overview and Heat Pump Pilot works out your heat loss from the last 60 days instead of waiting for new ones. It needs the myVAILLANT integration, and room and outdoor temperatures in Home Assistant for those days. Vaillant limits how often it can be asked, so live readings may pause for up to an hour afterwards.
+- **It learns how well your house holds heat.** Days when the house warmed up or cooled down, such as after a holiday, now show how much heat it stores. Homes held at a steady temperature could wait for this indefinitely, and heating control waits for it. It also looks back four months instead of six weeks.
+- **The likely range on heat loss is wider, and more honest.** Cold days come in runs, and a run of similar days tells you less than the same number of separate ones.
+- **Hot water control no longer waits for the house to be learned.** If you have allowed control and chosen a hot water entity, the cylinder is reheated in the cheapest hour from the first day. Only heating waits for the learning. To leave hot water alone, set its entity to None on the Settings tab.
+- **Much faster, and a much smaller database.** Every weather and solar forecast was being kept, millions of rows within weeks, which made the Forecast tab take up to half a minute and swelled Home Assistant's backups. Only the newest is kept now. The old ones are cleared the first time this version starts.
+- **Shows that it is starting** after a restart or a power cut, instead of a "502 Bad gateway" page.
+
 ## 0.10.5
 
 - **It says when it is waiting.** With control switched on, the page said "Being controlled" even while Heat Pump Pilot was still learning your house and had not touched anything. It now says what it is waiting for.

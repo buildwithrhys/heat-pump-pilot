@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from .. import __version__
-from ..config import Settings, get_settings
+from ..config import DataMode, Settings, get_settings
 from ..service import Platform, build_platform
 from ..service.repository import samples as repo_samples
 from ..timeutils import LONDON
@@ -27,7 +27,7 @@ log = logging.getLogger("heat_pump_pilot.api")
 
 def create_app(settings: Settings | None = None, platform: Platform | None = None, poll: bool = True) -> FastAPI:
     settings = settings or get_settings()
-    state: dict = {"platform": platform}
+    state: dict = {"platform": platform, "ready": platform is not None and platform.property_id is not None}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -35,9 +35,20 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
 
         p = state["platform"] or build_platform(settings, options_file=_P("/data/options.json"))
         state["platform"] = p
-        if p.property_id is None:
-            await p.bootstrap()
         stop = asyncio.Event()
+
+        async def start():
+            """Reading the history takes a minute or more on a small computer. Against a live Home Assistant the
+            dashboard is served meanwhile and says so, where Home Assistant would otherwise show a 502 error page."""
+            while p.property_id is None or not state["ready"]:
+                try:
+                    await p.bootstrap()
+                    state["ready"] = True
+                except Exception:  # noqa: BLE001
+                    log.exception("start-up failed; trying again in a minute")
+                    await asyncio.sleep(60)
+            await poller()
+
 
         async def poller():
             while not stop.is_set():
@@ -51,7 +62,13 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
                     except Exception as exc:  # noqa: BLE001
                         log.warning("poll failed: %s", exc)
 
-        task = asyncio.create_task(poller()) if poll else None
+        if p.property_id is not None:
+            state["ready"] = True
+        in_background = poll and not state["ready"] and p.settings.data_mode == DataMode.HOME_ASSISTANT
+        if not state["ready"] and not in_background:
+            await p.bootstrap()
+            state["ready"] = True
+        task = asyncio.create_task(start() if in_background else poller()) if poll else None
         try:
             yield
         finally:
@@ -68,12 +85,14 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
 
     def plat() -> Platform:
         p = state["platform"]
-        if p is None or p.property_id is None:
-            raise HTTPException(503, "platform not ready")
+        if p is None or p.property_id is None or not state["ready"]:
+            raise HTTPException(503, "Heat Pump Pilot is still starting")
         return p
 
     @app.get("/api/health")
     async def health():
+        if not state["ready"]:  # alive, and busy: Home Assistant's watchdog must not restart it
+            return {"status": "starting", "version": __version__}
         p = plat()
         return {"status": "ok", "version": __version__, "data_mode": p.settings.data_mode.value,
                 "operating_mode": p.settings.operating_mode.value, "control_enabled": p.settings.control_enabled}
@@ -168,6 +187,19 @@ def create_app(settings: Settings | None = None, platform: Platform | None = Non
     async def poll():
         """Trigger a collection cycle (read-only against equipment)."""
         return await plat().poll_once()
+
+    @app.get("/api/vaillant-history")
+    async def vaillant_history():
+        return plat().history_fetch
+
+    @app.post("/api/vaillant-history")
+    async def fetch_vaillant_history():
+        """Fetch past energy from Vaillant because someone asked. Runs on its own; the GET says how it is going."""
+        p = plat()
+        if p.history_fetch["state"] != "running":
+            state["history_task"] = asyncio.create_task(p.fetch_vaillant_history())
+            await asyncio.sleep(0)
+        return p.history_fetch
 
     @app.get("/api/settings")
     async def get_settings_():

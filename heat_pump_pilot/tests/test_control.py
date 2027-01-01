@@ -151,3 +151,16 @@ def test_says_who_is_running_the_heating_and_what_it_waits_for(tmp_path):
     assert c.heating_now() == "reading"
     settings.control_enabled = False
     assert c.heating_now() == "off"
+
+
+def test_hot_water_does_not_wait_for_the_house_to_be_learned(tmp_path):
+    settings, c, adapter = make(tmp_path=tmp_path)
+    settings.control_dhw_entity = "water_heater.tank"
+    now = datetime(2026, 1, 10, 4, 35, tzinfo=UTC)
+    plan = {"status": "indicative", "actions": [{"kind": "heat_hot_water", "start": (now - timedelta(minutes=5)).isoformat(), "end": (now + timedelta(minutes=55)).isoformat()}]}
+    run(c, settings, plan, conf=None, now=now)
+    assert adapter.calls == [("water_heater.tank", 21.0 + settings.control_dhw_boost_c)]  # the cylinder only; the heating is left alone
+    assert c.heating_now() == "learning"
+    later = now + timedelta(hours=1)
+    run(c, settings, plan, conf=None, now=later)
+    assert adapter.calls[-1] == ("water_heater.tank", 21.0) and not c.dhw_holding

@@ -95,7 +95,7 @@ export default function App() {
           </p>
         )}
       </header>
-      {starting && <p className="note" role="status">Heat Pump Pilot is starting. This takes about a minute after an update, and the page carries on by itself.</p>}
+      {starting && <p className="note" role="status">Heat Pump Pilot is starting. This takes a minute or two after an update or a restart, and longer the first time. The page carries on by itself.</p>}
       {newVersion !== null && (
         <p className="note warn" role="status">
           Heat Pump Pilot has been updated{newVersion ? ` to ${newVersion}` : ""} since this page was opened, so some of what you see may be missing or out of date.{" "}

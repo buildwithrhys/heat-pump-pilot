@@ -134,36 +134,38 @@ def record_dispatches(session: Session, property_id: int, dispatches: list[Dispa
     return n
 
 
+def _only_newest(session: Session, table, property_id: int, issued_at: datetime) -> None:
+    """Forecasts are replaced, not collected: only the newest is ever read, and the plans that are scored later
+    keep their own copy of what they were based on."""
+    session.execute(delete(table).where(table.property_id == property_id, table.issued_at != issued_at))
+
+
 def store_weather(session: Session, property_id: int, points: list[WeatherPoint]) -> int:
-    n = 0
-    for p in points:
-        exists = session.scalar(select(m.WeatherForecast.id).where(
-            m.WeatherForecast.property_id == property_id, m.WeatherForecast.provenance == p.provenance.value,
-            m.WeatherForecast.issued_at == p.issued_at, m.WeatherForecast.valid_at == p.valid_at))
-        if exists:
-            continue
-        session.add(m.WeatherForecast(property_id=property_id, provenance=p.provenance.value, issued_at=p.issued_at,
-                                      valid_at=p.valid_at, temperature_c=p.temperature_c, wind_speed_ms=p.wind_speed_ms,
-                                      humidity_pct=p.humidity_pct, cloud_cover_pct=p.cloud_cover_pct,
-                                      condition=p.condition, quality=p.quality.value))
-        n += 1
-    return n
+    if not points:
+        return 0
+    wx, issued = m.WeatherForecast, max(p.issued_at for p in points)
+    _only_newest(session, wx, property_id, issued)
+    have = {(x, as_utc(t)) for x, t in session.execute(select(wx.provenance, wx.valid_at).where(wx.property_id == property_id, wx.issued_at == issued))}
+    new = {(p.provenance.value, p.valid_at): p for p in points if p.issued_at == issued and (p.provenance.value, p.valid_at) not in have}
+    session.add_all([wx(property_id=property_id, provenance=p.provenance.value, issued_at=p.issued_at,
+                        valid_at=p.valid_at, temperature_c=p.temperature_c, wind_speed_ms=p.wind_speed_ms,
+                        humidity_pct=p.humidity_pct, cloud_cover_pct=p.cloud_cover_pct,
+                        condition=p.condition, quality=p.quality.value) for p in new.values()])
+    return len(new)
 
 
 def store_solar(session: Session, property_id: int, points: list[SolarPoint]) -> int:
-    n = 0
-    for p in points:
-        exists = session.scalar(select(m.SolarForecast.id).where(
-            m.SolarForecast.property_id == property_id, m.SolarForecast.provenance == p.provenance.value,
-            m.SolarForecast.issued_at == p.issued_at, m.SolarForecast.period_start == p.period_start))
-        if exists:
-            continue
-        session.add(m.SolarForecast(property_id=property_id, provenance=p.provenance.value, issued_at=p.issued_at,
-                                    period_start=p.period_start, period_minutes=p.period_minutes,
-                                    pv_estimate_kw=p.pv_estimate_kw, pv_estimate10_kw=p.pv_estimate10_kw,
-                                    pv_estimate90_kw=p.pv_estimate90_kw, ghi_w_m2=p.ghi_w_m2))
-        n += 1
-    return n
+    if not points:
+        return 0
+    so, issued = m.SolarForecast, max(p.issued_at for p in points)
+    _only_newest(session, so, property_id, issued)
+    have = {(x, as_utc(t)) for x, t in session.execute(select(so.provenance, so.period_start).where(so.property_id == property_id, so.issued_at == issued))}
+    new = {(p.provenance.value, p.period_start): p for p in points if p.issued_at == issued and (p.provenance.value, p.period_start) not in have}
+    session.add_all([so(property_id=property_id, provenance=p.provenance.value, issued_at=p.issued_at,
+                        period_start=p.period_start, period_minutes=p.period_minutes,
+                        pv_estimate_kw=p.pv_estimate_kw, pv_estimate10_kw=p.pv_estimate10_kw,
+                        pv_estimate90_kw=p.pv_estimate90_kw, ghi_w_m2=p.ghi_w_m2) for p in new.values()])
+    return len(new)
 
 
 def latest_measurements(session: Session, property_id: int, chosen: dict[str, str] | None = None) -> dict[str, m.SensorMeasurement]:

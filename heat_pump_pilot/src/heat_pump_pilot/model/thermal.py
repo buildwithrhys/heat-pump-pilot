@@ -144,37 +144,55 @@ def combine_estimates(a: RCParameters, b: RCParameters) -> RCParameters:
 MIN_BALANCE_DAYS = 7
 
 
-def fit_daily_balance(dt_c: np.ndarray, q_heat_kw: np.ndarray, irradiance_kw_m2: np.ndarray | None = None) -> RCParameters | None:
-    """Heat loss from one energy balance per day: Q = UA * (T_in - T_out) - a * G - Q_int.
+def fit_daily_balance(dt_c: np.ndarray, q_heat_kw: np.ndarray, irradiance_kw_m2: np.ndarray | None = None,
+                      drift_c_per_h: np.ndarray | None = None) -> RCParameters | None:
+    """Heat loss from one energy balance per day: Q = UA * (T_in - T_out) + C * dT_in/dt - a * G - Q_int.
 
     ``fit_rc_model`` learns from how the room temperature moves each half hour. In a house held at a steady
-    temperature those moves are mostly sensor rounding, and the answer can even come out negative. Over a
-    whole day the heat stored in the fabric nearly cancels, so the heat a day needed against how cold it was
-    gives the heat loss directly. It says nothing about capacity. None when there is too little to go on.
+    temperature those moves are mostly sensor rounding, and the answer can even come out negative. Over a whole
+    day the heat a house needed against how cold it was gives the heat loss directly. *drift_c_per_h* is how much
+    warmer or cooler the house ended each day: after a few days away or a change of setpoint it also shows how
+    much heat the fabric holds, and leaving it out would count warming the house up as heat lost. Capacity is NaN
+    when the house was too steady to tell. None when there is too little to go on.
     """
     dt, q = np.asarray(dt_c, float), np.asarray(q_heat_kw, float)
     g = np.asarray(irradiance_kw_m2, float) if irradiance_kw_m2 is not None else np.full_like(dt, np.nan)
+    d = np.asarray(drift_c_per_h, float) if drift_c_per_h is not None else np.full_like(dt, np.nan)
     ok = np.isfinite(dt) & np.isfinite(q) & (q * 24.0 >= 1.0)  # a day without heating says little about the loss
-    dt, q, g = dt[ok], q[ok], g[ok]
+    if np.sum(ok & np.isfinite(d)) >= max(MIN_BALANCE_DAYS, 0.8 * np.sum(ok)):
+        ok &= np.isfinite(d)
+    dt, q, g, d = dt[ok], q[ok], g[ok], d[ok]
     n = len(q)
     if n < MIN_BALANCE_DAYS or np.std(dt) < 1.0:
         return None
 
-    def solve(X):
+    def solve(cols: dict[str, np.ndarray]):
+        X = np.column_stack(list(cols.values()))
         inv = np.linalg.inv(X.T @ X + 1e-9 * np.eye(X.shape[1]))
         theta = inv @ X.T @ q
         resid = q - X @ theta
-        return theta, np.sqrt(np.diag(inv) * float(resid @ resid) / max(1, n - X.shape[1])), resid
+        se = np.sqrt(np.diag(inv) * float(resid @ resid) / max(1, n - X.shape[1]))
+        return dict(zip(cols, theta)), dict(zip(cols, se)), resid
 
-    theta, se, resid = solve(np.column_stack([dt, -np.ones(n)]))
-    ua, ua_se, gain, aperture = theta[0], se[0], theta[1], 0.0
-    if n >= 14 and np.all(np.isfinite(g)) and np.std(g) > 1e-3:
-        t2, s2, r2_ = solve(np.column_stack([dt, -np.ones(n), -g]))
-        if t2[2] > s2[2]:  # sunshine only when it shows: a positive effect clear of its own uncertainty
-            ua, ua_se, gain, aperture, resid = t2[0], s2[0], t2[1], t2[2], r2_
-    half = (1.96 if n >= 20 else 2.2 if n >= 12 else 2.5) * ua_se  # wider while there are few days
+    cols = {"ua": dt, "gain": -np.ones(n)}
+    best = solve(cols)
+    # each extra effect is kept only when it shows: positive and clear of its own uncertainty
+    for name, x, enough in (("storage", d, n >= MIN_BALANCE_DAYS + 2 and np.all(np.isfinite(d)) and np.std(d) > 1e-3),
+                            ("sun", -g, n >= 14 and np.all(np.isfinite(g)) and np.std(g) > 1e-3)):
+        if enough:
+            got = solve({**cols, name: x})
+            if got[0][name] > got[1][name]:
+                cols, best = {**cols, name: x}, got
+    theta, se, resid = best
+    # Days that follow each other err the same way, so they say less than as many separate days would.
+    rho = float(np.clip(resid[1:] @ resid[:-1] / max(float(resid @ resid), 1e-12), 0.0, 0.6))
+    widen = (1.96 if n >= 20 else 2.2 if n >= 12 else 2.5) * np.sqrt((1 + rho) / (1 - rho))  # wider too while there are few days
+    ua, half = theta["ua"], widen * se["ua"]
+    capacity = theta.get("storage", np.nan)
+    if not (ua > 0 and np.isfinite(capacity) and capacity > widen * se["storage"]):
+        capacity = np.nan
     return RCParameters(
-        ua_w_per_k=float(ua * 1000.0), capacity_kwh_per_k=float("nan"), solar_aperture_m2=float(aperture), internal_gain_kw=float(gain),
+        ua_w_per_k=float(ua * 1000.0), capacity_kwh_per_k=float(capacity), solar_aperture_m2=float(theta.get("sun", 0.0)), internal_gain_kw=float(theta["gain"]),
         ua_ci_low=float((ua - half) * 1000.0), ua_ci_high=float((ua + half) * 1000.0), n_samples=n,
         confidence=float(np.clip(1.0 - half / max(ua, 1e-6), 0.0, 1.0)), notes=[],
         r2=float(1.0 - (resid @ resid) / max(float(((q - q.mean()) ** 2).sum()), 1e-12)))

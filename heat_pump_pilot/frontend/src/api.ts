@@ -23,12 +23,12 @@ const startingUp = (r: Response) => r.status >= 502 && r.status <= 504;
 const announceStarting = (on: boolean) => window.dispatchEvent(new CustomEvent("heat_pump_pilot:starting", { detail: on }));
 const STILL_STARTING = "Heat Pump Pilot is still starting. Please try again in a minute.";
 
-/** A read, waiting up to two minutes for the add-on to start rather than showing an error. */
+/** A read, waiting up to eight minutes for the add-on to start rather than showing an error. */
 async function patientFetch(path: string): Promise<Response> {
   for (let tries = 0; ; tries++) {
     const r = await fetch(url(path));
     if (!startingUp(r)) { announceStarting(false); return r; }
-    if (tries >= 30) throw new Error(STILL_STARTING);
+    if (tries >= 120) throw new Error(STILL_STARTING);
     announceStarting(true);
     await new Promise((done) => setTimeout(done, 4000));
   }
@@ -392,9 +392,13 @@ export const announceMode = (mode: string, control: boolean) => window.dispatchE
 
 export const MODE_LABEL: Record<string, string> = { monitor: "Monitor mode", shadow: "Shadow mode", balanced: "Balanced", max_savings: "Max savings" };
 
+export interface HistoryFetch { state: "idle" | "running" | "done" | "failed"; message: string }
+
 export interface Overview {
   /** what to do when the heat pump's energy figures are not arriving */
   energy_feed?: string[];
+  /** past energy could be fetched from Vaillant, and would help */
+  history_offer?: boolean;
   generated_at: string;
   data_mode: string;
   operating_mode: string;
@@ -524,6 +528,8 @@ export const api = {
   trial: (days = 28) => get<TrialReport>(`/api/trial?days=${days}`),
   controlStatus: () => get<ControlStatus>("/api/control-status"),
   settings: () => get<SettingsDoc>("/api/settings"),
+  historyFetch: () => get<HistoryFetch>("/api/vaillant-history"),
+  fetchHistory: () => send<HistoryFetch>("POST", "/api/vaillant-history"),
   saveSettings: (changes: Record<string, number | string | boolean | null>) => send<SettingsDoc>("PUT", "/api/settings", changes),
   preconditions: () => get<Preconditions>("/api/control-preconditions"),
   climateEntities: () => get<{ entities: ClimateEntity[]; suggested: string | null; water_heaters?: ClimateEntity[] }>("/api/climate-entities"),

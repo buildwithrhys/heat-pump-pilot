@@ -122,6 +122,7 @@ class WeatherForecast(Base):
     __table_args__ = (
         UniqueConstraint("property_id", "provenance", "issued_at", "valid_at", name="uq_wx"),
         Index("ix_wx_valid", "property_id", "valid_at"),
+        Index("ix_wx_issued", "property_id", "issued_at"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     property_id: Mapped[int] = mapped_column(ForeignKey("property.id"))
@@ -141,6 +142,7 @@ class SolarForecast(Base):
     __table_args__ = (
         UniqueConstraint("property_id", "provenance", "issued_at", "period_start", name="uq_solar"),
         Index("ix_solar_period", "property_id", "period_start"),
+        Index("ix_solar_issued", "property_id", "issued_at"),
     )
     id: Mapped[int] = mapped_column(primary_key=True)
     property_id: Mapped[int] = mapped_column(ForeignKey("property.id"))

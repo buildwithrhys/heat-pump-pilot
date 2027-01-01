@@ -7,6 +7,7 @@ offsets, and only when every guard passes on every cycle:
    and a climate entity is configured.
 2. The plan is model-based (the building model is identified with at least
    50 percent confidence) and the indoor reading is under 30 minutes old.
+   Reheating the hot water cylinder in cheap hours needs neither.
 3. The occupant has not changed the setpoint themselves in the last
    ``control_override_hours``.
 4. The house is not already below the comfort band.
@@ -105,6 +106,11 @@ class Controller:
             d = await self._release_if_holding(s, now, "trial: baseline day, ordinary thermostat in charge", "trial")
             await self._dhw_release(s, now, "trial: baseline day")
             return d
+        # Reheating the cylinder in the cheapest hours needs prices, not a model of the house.
+        try:
+            await self._dhw_step(s, now, plan)
+        except Exception as exc:  # noqa: BLE001
+            self._log(s, now, ControlDecision(False, "failed", f"hot water: {exc}"), self.settings.control_dhw_entity)
         unsure = model_confidence is None or model_confidence < 0.5
         if plan.get("status") != "model_based":
             return await self._release_if_holding(s, now, "blocked: plan is not model-based yet", "learning" if unsure else "plan")
@@ -112,10 +118,6 @@ class Controller:
             return await self._release_if_holding(s, now, f"blocked: building model confidence {0 if model_confidence is None else model_confidence:.0%} is below 50%", "learning")
         if indoor_c is None or indoor_age is None or indoor_age > timedelta(minutes=30):
             return await self._release_if_holding(s, now, "blocked: indoor temperature reading is missing or stale", "reading")
-        try:
-            await self._dhw_step(s, now, plan)
-        except Exception as exc:  # noqa: BLE001
-            self._log(s, now, ControlDecision(False, "failed", f"hot water: {exc}"), self.settings.control_dhw_entity)
         if plan.get("storage_learned") is False:
             return await self._release_if_holding(s, now, "blocked: how well the house holds heat has not been learned yet, so pre-heating could miss", "learning")
         if not self.holding:

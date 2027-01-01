@@ -1,4 +1,5 @@
-import { num, type HeatLoss, type HeatPump, type EndUseEfficiency } from "../api";
+import { useEffect, useState } from "react";
+import { api, num, type HistoryFetch, type HeatLoss, type HeatPump, type EndUseEfficiency } from "../api";
 
 /** Small "i" with a browser tooltip, for units and terms. */
 const Info = ({ text }: { text: string }) => <span title={text} aria-label={text} style={{ cursor: "help", marginLeft: 6, color: "var(--tertiary)", fontSize: 13, border: "1px solid var(--border)", borderRadius: "50%", padding: "0 5px" }}>i</span>;
@@ -69,6 +70,31 @@ function Efficiency({ e, lookback, why }: { e: EndUseEfficiency; lookback: numbe
         {e.cop_at_minus_2 != null ? <><br />Estimated {num(e.cop_at_minus_2, 1)} at −2 °C outside</> : null}
       </div>
       <div className="sub" style={{ marginTop: 6 }}>{why}</div>
+    </div>
+  );
+}
+
+/** Offers to fetch past energy from Vaillant, so a new install need not wait a week to learn the house. */
+export function PastEnergy({ offered, onDone }: { offered: boolean; onDone: () => void }) {
+  const [f, setF] = useState<HistoryFetch | null>(null);
+  const running = f?.state === "running";
+  useEffect(() => {
+    if (!running) return;
+    const t = window.setInterval(() => {
+      api.historyFetch().then((x) => { setF(x); if (x.state === "done") onDone(); }).catch(() => undefined);
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!offered && !f) return null;
+  const start = () => { setF({ state: "running", message: "Asking Vaillant for your past energy. This takes a minute or two." }); api.fetchHistory().then(setF).catch((e) => setF({ state: "failed", message: String(e instanceof Error ? e.message : e) })); };
+  return (
+    <div className="card" style={{ marginTop: 16 }}>
+      <h3>Learn your house sooner</h3>
+      <p className="sub" style={{ margin: "4px 0 12px" }}>Vaillant keeps a record of the heat your heat pump has delivered. Heat Pump Pilot can fetch the last 60 days and work out your heat loss from them, instead of waiting for new cold days. Vaillant limits how often it can be asked, so your live readings may pause for up to an hour afterwards.</p>
+      <div className="row" style={{ marginBottom: 0 }}>
+        {f?.state !== "done" && <button type="button" className="chip primary" disabled={running} onClick={start}>{running ? "Fetching…" : f?.state === "failed" ? "Try again" : "Get my past energy from Vaillant"}</button>}
+        {f && <span role="status" className={f.state === "failed" ? "err" : "muted"} style={{ fontSize: 13 }}>{f.message}</span>}
+      </div>
     </div>
   );
 }

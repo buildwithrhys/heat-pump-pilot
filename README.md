@@ -35,11 +35,13 @@ Out of the box Heat Pump Pilot only watches and advises. Letting it move your se
 3. On the add-on page, switch on **Show in sidebar** and, if you like, **Update automatically**, then click **Start**. Home Assistant leaves both off for every add-on.
 4. Open **Heat Pump Pilot** from the sidebar.
 
+**Not being offered the latest version?** Home Assistant looks for updates a few times a day. To look now, open the app store (Settings, Apps, called Add-ons on older versions), then ⋮, **Check for updates**. If it still shows an old one, open ⋮, **Repositories**, and make sure the address is exactly `https://github.com/buildwithrhys/heat-pump-pilot`. If it is not, or it is and the version is still old, note down your settings, uninstall Heat Pump Pilot, remove the address, add it again and reinstall. Your history is read from Home Assistant again by itself.
+
 No access token is needed. The add-on reads Home Assistant through the Supervisor.
 
 ## First run
 
-Heat Pump Pilot discovers your entities on first start and backfills a week of history. Open the **System health** tab first. It lists every signal it needs, which entity it mapped it to, and anything missing. The four signals the heat loss model cannot do without are indoor temperature, outdoor temperature, electricity used for heating and heat delivered for heating.
+Heat Pump Pilot discovers your entities on first start and reads up to four months of history from Home Assistant. Open the **System health** tab first. It lists every signal it needs, which entity it mapped it to, and anything missing. The four signals the heat loss model cannot do without are indoor temperature, outdoor temperature, electricity used for heating and heat delivered for heating.
 
 The heat loss figure appears once a full day of usable data exists and tightens over the following days. Until then the Overview says "Learning".
 

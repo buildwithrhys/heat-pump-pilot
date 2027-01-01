@@ -9,6 +9,7 @@ from __future__ import annotations
 import bisect
 import logging
 import math
+import re
 import statistics
 from dataclasses import dataclass, field
 import json
@@ -38,6 +39,17 @@ from . import repository as repo
 log = logging.getLogger("heat_pump_pilot.platform")
 
 
+def why_history_failed(error: str) -> str:
+    """The reason Vaillant's history could not be fetched, and what to do about it."""
+    wait = re.search(r"replenished in (\d+):(\d+):\d+", error)
+    if wait or "quota" in error.lower():
+        mins = int(wait[1]) * 60 + int(wait[2]) + 1 if wait else 60
+        return f"Vaillant limits how often it can be asked, and that limit is used up for now. Try again in about {mins} minutes."
+    if "not found" in error.lower() or "not_found" in error.lower():
+        return "Your version of the myVAILLANT integration cannot do this. Update it in HACS, then try again."
+    return "Vaillant did not answer. Its service has outages; try again later."
+
+
 @dataclass
 class Platform:
     settings: Settings
@@ -57,6 +69,7 @@ class Platform:
     seen_at: dict[str, datetime] = field(default_factory=dict)  # signal -> when its entity was last seen live
     predbat: Any = None  # Predbat's published plan, read each cycle when Predbat is installed (read only)
     _memo: dict[tuple, Any] = field(default_factory=dict)
+    history_fetch: dict[str, str] = field(default_factory=lambda: {"state": "idle", "message": ""})  # see fetch_vaillant_history
     gas_prices: dict[str, Any] = field(default_factory=dict)  # published gas prices, as last fetched
     _manual_filled: tuple | None = None  # the typed prices whose past days have been filled
     _hourly_sync: tuple = (None, None)  # when the hourly statistics were last read, and for which sensors
@@ -252,6 +265,34 @@ class Platform:
         return [f"No Vaillant energy figures {since}. Efficiency, costs and heat loss wait for them. The myVAILLANT integration does not fetch them unless you ask it to. "
                 "In Home Assistant, open Settings, Devices & services, myVAILLANT, then its options, and turn on 'Refresh energy data once per night', "
                 "or set 'Seconds between energy data updates' (7200 is a safe choice). Use one or the other, not both. The first figures arrive after the next refresh."]
+
+    def history_offer(self, s) -> bool:
+        """Is there past energy worth asking Vaillant for? Only through myVAILLANT, and only while days are short."""
+        if not getattr(self.telemetry, "can_fetch_history", lambda: False)():
+            return False
+        extra = s.get(m.Property, self.property_id).extra or {}
+        return "vaillant_days" not in extra and self._cached(("history_days",), lambda: len(self._daily_balance_days(s, self.clock.now()))) < 30
+
+    async def fetch_vaillant_history(self) -> None:
+        """Ask Vaillant, through the myVAILLANT integration, for the heat delivered on each of the last 60 days.
+
+        Only when a person asks for it: Vaillant limits how often an account may ask, and running out pauses the
+        integration's live readings too. Used for the heat loss only; costs need to know the hour."""
+        self.history_fetch = {"state": "running", "message": "Asking Vaillant for your past energy. This takes a minute or two."}
+        today = self.clock.now().astimezone(LONDON).date()
+        try:
+            days = await self.telemetry.vaillant_days(today - timedelta(days=59), today)
+            if not days:
+                raise LookupError("Vaillant sent no heating figures for this heat pump.")
+            with session_scope(self.settings.database_url) as s:
+                prop = s.get(m.Property, self.property_id)
+                prop.extra = {**(prop.extra or {}), "vaillant_days": days}
+            self._memo.clear()
+            self.history_fetch = {"state": "done", "message": f"Found {len(days)} days of heating."}
+            log.info("past heating energy fetched from Vaillant for %d days", len(days))
+        except Exception as exc:  # noqa: BLE001
+            log.warning("could not fetch past energy from Vaillant: %s", exc)
+            self.history_fetch = {"state": "failed", "message": str(exc) if isinstance(exc, LookupError) else why_history_failed(str(exc))}
 
     def _drop_mislabelled(self) -> int:
         """Forget energy filed under the wrong signal because an entity id no longer matches its reading."""
@@ -793,8 +834,10 @@ class Platform:
         # The half-hourly model is only believed where the room temperature really follows the heating.
         rc_ok = (rc is not None and math.isfinite(rc.ua_w_per_k) and 0 < rc.ua_w_per_k <= 2000 and (rc.r2 or 0.0) >= self.MIN_RC_R2
                  and rc.confidence >= 0.3 and (rc.ua_ci_low or -1.0) > 0)
-        fit = fit_daily_balance([d["t_in"] - d["t_out"] for d in daily], [d["q_kw"] for d in daily], [d["sun_kw"] for d in daily]) if daily else None
+        fit = fit_daily_balance([d["t_in"] - d["t_out"] for d in daily], [d["q_kw"] for d in daily], [d["sun_kw"] for d in daily], [d["drift"] for d in daily]) if daily else None
+        daily_fit = None
         if fit is not None and fit.confidence >= 0.3 and (fit.ua_ci_low or -1.0) > 0 and fit.ua_w_per_k <= 2000:
+            daily_fit = fit
             if rc_ok:
                 fit = combine_estimates(fit, rc)
             base.update(model_type="daily_balance", lookback_days=self.BALANCE_DAYS, days_with_data=len(heated), samples=len(heated),
@@ -805,7 +848,9 @@ class Platform:
         else:
             return waiting()
         ua = fit.ua_w_per_k
-        cap = rc.capacity_kwh_per_k if rc_ok and math.isfinite(rc.capacity_kwh_per_k) and rc.capacity_kwh_per_k > 0 else None
+        # days in which the house warmed up or cooled down show what it stores better than half-hourly wobbles do
+        cap = next((x.capacity_kwh_per_k for x in (daily_fit, rc if rc_ok else None)
+                    if x is not None and math.isfinite(x.capacity_kwh_per_k) and x.capacity_kwh_per_k > 0), None)
         tau_h = cap * 1000.0 / ua if cap else None
         if tau_h is not None and not (2.0 <= tau_h <= 300.0):
             cap, tau_h = None, None  # not a credible capacity; report heat loss only
@@ -831,7 +876,7 @@ class Platform:
             out["rated_margin_kw"] = round(rated - design_kw, 2)
         return out
 
-    BALANCE_DAYS = 42
+    BALANCE_DAYS = 120  # a house does not change from month to month, and the spread of mild and cold days is what pins it down
     MIN_RC_R2 = 0.2
 
     def _daily_balance_days(self, s, now: datetime) -> list[dict[str, Any]]:
@@ -862,15 +907,23 @@ class Platform:
 
         t_in, t_out, sun = points(Signal.INDOOR_TEMPERATURE), points(Signal.OUTDOOR_TEMPERATURE), points(Signal.SOLAR_IRRADIANCE)
         heat = {as_utc(i.start): i.kwh for i in counter_to_intervals(self._counter_measurements(s, Signal.HP_HEAT_HEATING_KWH, first - pad, end + pad), "heating")}
+        fetched = ((s.get(m.Property, self.property_id).extra or {}).get("vaillant_days") or {})  # see fetch_vaillant_history
+        hour = timedelta(minutes=30)
         out = []
         for back in range(self.BALANCE_DAYS, 0, -1):
             d0, d1 = local_day_bounds(today - timedelta(days=back))
             slots = [d0 + timedelta(minutes=30) * i for i in range(int((d1 - d0) / timedelta(minutes=30)))]
             kwh = [heat[t] for t in slots if t in heat]
-            if len(kwh) < 0.9 * len(slots):
+            hours = (d1 - d0) / timedelta(hours=1)
+            if len(kwh) >= 0.9 * len(slots):
+                q_kw = sum(kwh) / (0.5 * len(kwh))
+            elif (day := (today - timedelta(days=back)).isoformat()) in fetched:
+                q_kw = fetched[day] / hours
+            else:
                 continue
             mid = [t + timedelta(minutes=15) for t in slots]
-            row = {"start": d0, "t_in": mean(t_in, mid, 12.0), "t_out": mean(t_out, mid, 6.0), "q_kw": sum(kwh) / (0.5 * len(kwh)), "sun_kw": mean(sun, mid, 3.0) / 1000.0}
+            row = {"start": d0, "t_in": mean(t_in, mid, 12.0), "t_out": mean(t_out, mid, 6.0), "q_kw": q_kw, "sun_kw": mean(sun, mid, 3.0) / 1000.0,
+                   "drift": (mean(t_in, [d1 - hour, d1, d1 + hour], 12.0) - mean(t_in, [d0 - hour, d0, d0 + hour], 12.0)) / hours}
             if math.isfinite(row["t_in"]) and math.isfinite(row["t_out"]):
                 out.append(row)
         return out
@@ -1909,6 +1962,7 @@ class Platform:
                 "plan": plan,
                 "next_action": full["next_action"],
                 "energy_feed": self._energy_feed_warnings(s, now),
+                "history_offer": self.history_offer(s),
                 "heat_loss": heat_loss,
                 "heat_pump": heat_pump,
             }

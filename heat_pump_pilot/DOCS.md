@@ -10,7 +10,7 @@ Heat Pump Pilot watches your heat pump, learns how your house holds heat, and wo
 2. On the add-on page, switch on **Show in sidebar**. Home Assistant leaves this off by default for every add-on, which is why Heat Pump Pilot does not appear in the sidebar on its own. You can also reach it from **Open Web UI**.
 3. Open **Heat Pump Pilot** and look at the **System health** tab first. It shows which entities were found for each signal and what is missing.
 
-The first start discovers your entities and backfills a week of history, which takes a minute or two. Readings are then collected every five minutes.
+The first start discovers your entities and reads up to four months of history, which takes a few minutes on a small computer. The dashboard says so until it is done. Readings are then collected every five minutes.
 
 **Vaillant owners:** the myVAILLANT integration does not fetch energy figures by default. Open its options and turn on **Refresh energy data once per night**, or nothing can be learned.
 

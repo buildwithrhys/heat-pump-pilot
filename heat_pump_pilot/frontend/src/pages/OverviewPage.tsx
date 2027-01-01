@@ -3,7 +3,7 @@ import { api, fuelPrice, gasStandingLine, goToTab, num, pounds, type Overview, t
 import { PlanList, when } from "./plan";
 import { EnergyFlow } from "./flow";
 import { Term, tip } from "../glossary";
-import { YourHouse } from "./house";
+import { PastEnergy, YourHouse } from "./house";
 import { HeatingCurveCheck } from "./curve";
 
 /** A state as Vaillant sends it ("HOT_WATER") in ordinary words. */
@@ -108,6 +108,7 @@ export default function OverviewPage() {
       <div className="section">
         <h2>Your house</h2>
         <YourHouse hl={o.heat_loss} hp={o.heat_pump} />
+        <PastEnergy offered={!!o.history_offer} onDone={() => { api.overview().then(setO).catch(() => undefined); }} />
       </div>
       <div className="section">
         <h2>Heating curve check</h2>

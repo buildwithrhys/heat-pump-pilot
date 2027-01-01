@@ -177,6 +177,13 @@ class HAClient:
         )
         return result["response"][entity_id]["forecast"]
 
+    async def service_response(self, domain: str, service: str, data: dict[str, Any]) -> dict[str, Any]:
+        """Call a service that only returns data. Nothing that changes equipment goes through here: see control.py."""
+        if (domain, service) not in {("mypyllant", "export")}:
+            raise PermissionError(f"{domain}.{service} is not one of the read-only services")
+        result = await self.ws_call({"type": "call_service", "domain": domain, "service": service, "service_data": data, "return_response": True})
+        return result["response"]
+
     async def states_with_registry(self) -> list[HAState]:
         """States enriched with the integration platform from the entity registry."""
         states, registry = await asyncio.gather(self.states(), self.entity_registry())
