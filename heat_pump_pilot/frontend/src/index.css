@@ -167,7 +167,7 @@ header.top .mode { display: none; }
 .chart { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 16px 12px 8px; }
 .chart h4 { margin: 0 0 8px 8px; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--foreground); }
 .legend { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 0 8px 10px; font-size: 13px; line-height: 18px; color: var(--muted); }
-.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.legend > span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
 
 /* a status: a wash and edge in its hue, with a dot, so colour is never the only sign */
 .tag { display: inline-block; font-size: 13px; line-height: 18px; font-weight: 500; padding: 1px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--inset); color: var(--foreground); margin-left: 6px; vertical-align: middle; }

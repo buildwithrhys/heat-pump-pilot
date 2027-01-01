@@ -191,7 +191,7 @@ class Platform:
         if choice not in GAS_TARIFFS or self.octopus_api is None or not region or not hasattr(self.octopus_api, "gas_rows"):
             return False
         now = self.clock.now()
-        key = [choice, region, today_local(now).isoformat()]
+        key = [choice, region, guessed, today_local(now).isoformat()]
         if self.gas_prices.get("key") == key or (self.gas_prices.get("tried") == key and now - self.gas_prices["tried_at"] < timedelta(hours=1)):
             return False
         _name, prefix, fixed = GAS_TARIFFS[choice]

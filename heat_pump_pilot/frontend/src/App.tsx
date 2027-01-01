@@ -26,6 +26,12 @@ export default function App() {
   });
   const [meta, setMeta] = useState<Pick<Overview, "data_mode" | "operating_mode" | "control_enabled"> | null>(null);
   const [newVersion, setNewVersion] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    const onStarting = (e: Event) => setStarting((e as CustomEvent<boolean>).detail);
+    window.addEventListener("heat_pump_pilot:starting", onStarting);
+    return () => window.removeEventListener("heat_pump_pilot:starting", onStarting);
+  }, []);
   useEffect(() => {
     const onStale = (e: Event) => setNewVersion((e as CustomEvent<string | null>).detail ?? "");
     window.addEventListener("heat_pump_pilot:stale", onStale);
@@ -73,6 +79,7 @@ export default function App() {
           </p>
         )}
       </header>
+      {starting && <p className="note" role="status">Heat Pump Pilot is starting. This takes about a minute after an update, and the page carries on by itself.</p>}
       {newVersion !== null && (
         <p className="note warn" role="status">
           Heat Pump Pilot has been updated{newVersion ? ` to ${newVersion}` : ""} since this page was opened, so some of what you see may be missing or out of date.{" "}

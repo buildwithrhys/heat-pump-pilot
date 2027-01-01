@@ -18,8 +18,24 @@ function checkFresh(r: Response) {
   }
 }
 
+/** Home Assistant answers 502 to 504 for about a minute while the add-on starts, such as after an update. */
+const startingUp = (r: Response) => r.status >= 502 && r.status <= 504;
+const announceStarting = (on: boolean) => window.dispatchEvent(new CustomEvent("heat_pump_pilot:starting", { detail: on }));
+const STILL_STARTING = "Heat Pump Pilot is still starting. Please try again in a minute.";
+
+/** A read, waiting up to two minutes for the add-on to start rather than showing an error. */
+async function patientFetch(path: string): Promise<Response> {
+  for (let tries = 0; ; tries++) {
+    const r = await fetch(url(path));
+    if (!startingUp(r)) { announceStarting(false); return r; }
+    if (tries >= 30) throw new Error(STILL_STARTING);
+    announceStarting(true);
+    await new Promise((done) => setTimeout(done, 4000));
+  }
+}
+
 async function get<T>(path: string): Promise<T> {
-  const r = await fetch(url(path));
+  const r = await patientFetch(path);
   checkFresh(r);
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
   return r.json() as Promise<T>;
@@ -28,6 +44,7 @@ async function get<T>(path: string): Promise<T> {
 async function send<T>(method: "PUT" | "POST", path: string, body?: unknown): Promise<T> {
   const r = await fetch(url(path), { method, headers: body === undefined ? undefined : { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   checkFresh(r);
+  if (startingUp(r)) throw new Error(STILL_STARTING);
   if (!r.ok) {
     let detail = `${r.status}`;
     try { detail = (await r.json()).detail ?? detail; } catch { /* ignore */ }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.3
+
+- **No more "502" errors after an update.** While Heat Pump Pilot starts, which takes about a minute, the page says so and carries on by itself.
+- The gas price no longer says "region estimated" for the first day when your Octopus tariff already gives the region.
+
 ## 0.10.2
 
 - **Real gas prices.** The gas comparison used a fixed 6.24p, well below what gas now costs. It now looks up the price Octopus published for your region on each day, standing charge included. Choose Flexible, Tracker, a 12 month fix or your own price on the Settings tab. No Octopus account is needed. If you had typed your own price, it is kept.
