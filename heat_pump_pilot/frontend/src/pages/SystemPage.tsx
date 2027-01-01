@@ -141,7 +141,7 @@ export default function SystemPage() {
       {s.missing_for_thermal_model.length > 0 && (
         <div className="note urgent">Thermal modelling cannot start: missing {s.missing_for_thermal_model.join(", ")}.</div>
       )}
-      {s.warnings.map((w, i) => <div className={`note ${/competing|EnergyPLUS|EEBUS|not exposed/i.test(w) ? "warn" : ""}`} key={i}>{w}</div>)}
+      {s.warnings.map((w, i) => <div className={`note ${/No Vaillant energy|competing|EnergyPLUS|EEBUS|not exposed/i.test(w) ? "warn" : ""}`} key={i}>{w}</div>)}
 
       <div className="section">
         <h2>Providers</h2>

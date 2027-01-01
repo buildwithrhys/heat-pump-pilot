@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- **You are told when myVAILLANT is not fetching energy figures.** The integration leaves this off unless you choose it, and without it Heat Pump Pilot has nothing to learn from. The Overview now says so, with the option to turn on. New installs see it too; before, it appeared only on System health and only after figures had arrived once.
+
 ## 0.10.0
 
 Most of this release is by [@cjcharles0](https://github.com/cjcharles0). Thank you, and thank you to everyone who reported a problem.

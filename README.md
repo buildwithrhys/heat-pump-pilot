@@ -43,6 +43,8 @@ Heat Pump Pilot discovers your entities on first start and backfills a week of h
 
 The heat loss figure appears once a full day of usable data exists and tightens over the following days. Until then the Overview says "Learning".
 
+**Vaillant owners, one setting to check.** The myVAILLANT integration does not fetch energy figures by default. In Home Assistant open Settings, Devices & services, myVAILLANT, then its options, and turn on **Refresh energy data once per night**. Without it nothing can be learned.
+
 ## What Heat Pump Pilot works with
 
 - **Vaillant, through the myVAILLANT integration.** Built on an aroTHERM pro and tested by a contributor on an aroTHERM plus. Sensors are found automatically.

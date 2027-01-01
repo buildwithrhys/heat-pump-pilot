@@ -54,6 +54,7 @@ export default function OverviewPage() {
   const t = o.today;
   return (
     <>
+      {(o.energy_feed ?? []).map((w) => <div className="note warn" role="status" key={w}>{w}</div>)}
       <div className="grid six">
         <Tile title="Indoor" reading={o.indoor_temperature} unit=" °C" sub={o.indoor_setpoint?.value != null ? `setpoint ${o.indoor_setpoint.value.toFixed(1)} °C` : undefined} />
         <Tile title="Outdoor" reading={o.outdoor_temperature} unit=" °C" />

@@ -369,6 +369,8 @@ export const announceMode = (mode: string, control: boolean) => window.dispatchE
 export const MODE_LABEL: Record<string, string> = { monitor: "Monitor mode", shadow: "Shadow mode", balanced: "Balanced", max_savings: "Max savings" };
 
 export interface Overview {
+  /** what to do when the heat pump's energy figures are not arriving */
+  energy_feed?: string[];
   generated_at: string;
   data_mode: string;
   operating_mode: string;

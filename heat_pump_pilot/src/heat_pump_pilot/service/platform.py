@@ -170,14 +170,21 @@ class Platform:
 
     def _energy_feed_warnings(self, s, now: datetime) -> list[str]:
         """The myVAILLANT integration only fetches energy on the schedule its owner chose, and the default is never."""
-        mapped = {x.signal.value for x in getattr(self.telemetry, "mapping", []) if getattr(x, "hourly_id", None)}
-        if not mapped:
+        energy = [x for x in getattr(self.telemetry, "mapping", []) if SIGNAL_CATALOGUE[x.signal].unit == "kWh"
+                  and (getattr(x, "hourly_id", None) or x.provenance == Provenance.VAILLANT_MYPYLLANT)]
+        if not energy:
             return []
-        latest = s.query(func.max(m.SensorMeasurement.ts)).filter(m.SensorMeasurement.property_id == self.property_id, m.SensorMeasurement.signal.in_(mapped)).scalar()
-        if latest is None or now - as_utc(latest) <= timedelta(hours=48):  # the EU Data Act source runs a day behind by design
+        rows = s.query(m.SensorMeasurement).filter(m.SensorMeasurement.property_id == self.property_id, m.SensorMeasurement.signal.in_({x.signal.value for x in energy}))
+        if any(getattr(x, "hourly_id", None) for x in energy):
+            latest = rows.with_entities(func.max(m.SensorMeasurement.ts)).scalar()
+        else:  # without hourly statistics the sensors keep reporting, but sit at zero
+            latest = rows.filter(m.SensorMeasurement.value > 0).with_entities(func.max(m.SensorMeasurement.ts)).scalar()
+        if latest is not None and now - as_utc(latest) <= timedelta(hours=48):  # the EU Data Act source runs a day behind by design
             return []
-        return [f"No Vaillant energy figures since {as_utc(latest).astimezone(LONDON):%d %B at %H:%M}. Efficiency, costs and heat loss wait for them. In Home Assistant, open the "
-                "myVAILLANT integration's options and set 'Seconds between energy data updates' (7200 is a safe choice), or turn on 'Refresh energy data once per night'."]
+        since = f"since {as_utc(latest).astimezone(LONDON):%d %B at %H:%M}" if latest is not None else "yet"
+        return [f"No Vaillant energy figures {since}. Efficiency, costs and heat loss wait for them. The myVAILLANT integration does not fetch them unless you ask it to. "
+                "In Home Assistant, open Settings, Devices & services, myVAILLANT, then its options, and turn on 'Refresh energy data once per night', "
+                "or set 'Seconds between energy data updates' (7200 is a safe choice). Use one or the other, not both. The first figures arrive after the next refresh."]
 
     def _drop_mislabelled(self) -> int:
         """Forget energy filed under the wrong signal because an entity id no longer matches its reading."""
@@ -1816,6 +1823,7 @@ class Platform:
                 "today": costs,
                 "plan": plan,
                 "next_action": full["next_action"],
+                "energy_feed": self._energy_feed_warnings(s, now),
                 "heat_loss": heat_loss,
                 "heat_pump": heat_pump,
             }

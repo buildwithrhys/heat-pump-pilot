@@ -12,6 +12,8 @@ Heat Pump Pilot watches your heat pump, learns how your house holds heat, and wo
 
 The first start discovers your entities and backfills a week of history, which takes a minute or two. Readings are then collected every five minutes.
 
+**Vaillant owners:** the myVAILLANT integration does not fetch energy figures by default. Open its options and turn on **Refresh energy data once per night**, or nothing can be learned.
+
 ## The dashboard
 
 **Overview.** Live temperatures and heat pump state, today's costs split into space heating and hot water, what Heat Pump Pilot would do next, your house's heat loss figure, the heating curve check, and a diagram of where today's energy went.

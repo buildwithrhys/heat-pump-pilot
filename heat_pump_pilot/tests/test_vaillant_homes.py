@@ -123,6 +123,28 @@ def test_house_model_reports_a_steady_house_and_warns_when_energy_stops(tmp_path
         p.telemetry.mapping = [MappedSignal(Signal.HP_HEAT_HEATING_KWH, "sensor.h", 0.001, Quality.SENSOR, Provenance.HOME_ASSISTANT, "mypyllant:h")]
         assert p._energy_feed_warnings(s, now) == []
         assert "Seconds between energy data updates" in p._energy_feed_warnings(s, now + timedelta(days=3))[0]
+        assert p._energy_feed_warnings(s, now + timedelta(days=3)) == p._energy_feed_warnings(s, now + timedelta(days=4))
+
+
+@pytest.mark.parametrize("hourly", [None, "mypyllant:h"])
+def test_a_new_install_is_told_when_energy_never_arrives(tmp_path, hourly):
+    p = build_platform(Settings(data_mode=DataMode.SIMULATED, database_url=f"sqlite:///{tmp_path / 'n.sqlite'}", sim_days=0))
+    asyncio.run(p.bootstrap(0))
+    now = datetime(2026, 12, 22, 10, 0, tzinfo=timezone.utc)
+    sig = Signal.HP_ELEC_HEATING_KWH
+    with session_scope(p.settings.database_url) as s:
+        s.query(repo.m.SensorMeasurement).delete()
+        p.telemetry.mapping = [MappedSignal(Signal.INDOOR_TEMPERATURE, "sensor.t", 1, Quality.SENSOR, Provenance.VAILLANT_MYPYLLANT)]
+        assert p._energy_feed_warnings(s, now) == []
+        p.telemetry.mapping = [MappedSignal(sig, "sensor.e", 0.001, Quality.SENSOR, Provenance.VAILLANT_MYPYLLANT, hourly)]
+        assert "once per night" in p._energy_feed_warnings(s, now)[0]
+        if hourly is None:  # the sensors exist and report, but only ever zero
+            _store(p, s, sig, now - timedelta(hours=5), [0] * 10)
+            s.flush()
+            assert "once per night" in p._energy_feed_warnings(s, now)[0]
+        _store(p, s, sig, now - timedelta(hours=3), [1, 2], timedelta(hours=1), "y")
+        s.flush()
+        assert p._energy_feed_warnings(s, now) == []
 
 
 def test_overview_carries_the_rough_estimate_note_and_the_hours_covered(tmp_path):
