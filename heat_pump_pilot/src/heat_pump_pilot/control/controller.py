@@ -93,6 +93,8 @@ class Controller:
     dhw_baseline_c: float | None = None
     dhw_holding: bool = False
     dhw_last_change_at: datetime | None = None
+    dhw_done_at: datetime | None = None  # when the last planned reheat finished
+    dhw_started_at: datetime | None = None
     # heating curve: {"entity", "own", "commanded", "previous", "at"} while it is away from the home's own value
     curve: dict[str, Any] | None = None
     curve_restored: dict[str, Any] | None = None  # {"entity", "own", "at"} after putting it back
@@ -118,6 +120,12 @@ class Controller:
             return
         self.curve, self.curve_restored = saved.get("curve"), saved.get("curve_restored")
         self.sent = saved.get("sent") or {}
+        water = saved.get("water") or {}
+        self.dhw_done_at = datetime.fromisoformat(water["done_at"]) if water.get("done_at") else None
+        if water.get("own") is not None and water.get("entity") == self.settings.control_dhw_entity:
+            self.dhw_holding, self.dhw_baseline_c = True, water["own"]
+            self.dhw_started_at = datetime.fromisoformat(water["started_at"]) if water.get("started_at") else None
+            self.dhw_last_change_at = self.dhw_started_at
         room = saved.get("room")
         if room and room.get("entity") == self.settings.control_climate_entity:
             self.holding, self.baseline_setpoint_c, self.last_commanded_c = True, room["own"], room["commanded"]
@@ -130,7 +138,10 @@ class Controller:
         self._hold_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self._hold_path.with_suffix(".tmp")
         with open(tmp, "w") as f:
-            json.dump({"room": room, "curve": self.curve, "curve_restored": self.curve_restored, "sent": self.sent}, f)
+            json.dump({"room": room, "curve": self.curve, "curve_restored": self.curve_restored, "sent": self.sent,
+                       "water": {"entity": self.settings.control_dhw_entity, "own": self.dhw_baseline_c if self.dhw_holding else None,
+                                 "started_at": self.dhw_started_at.isoformat() if self.dhw_started_at else None,
+                                 "done_at": self.dhw_done_at.isoformat() if self.dhw_done_at else None}}, f)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self._hold_path)
@@ -152,6 +163,23 @@ class Controller:
         if self.holding and self.baseline_setpoint_c is not None:
             return self.baseline_setpoint_c
         return self._seen(self.settings.control_climate_entity, live, now)
+
+    def own_dhw_setpoint(self, live: float | None, now: datetime) -> float | None:
+        if self.dhw_holding and self.dhw_baseline_c is not None:
+            return self.dhw_baseline_c
+        return self._seen(self.settings.control_dhw_entity, live, now)
+
+    def dhw_reheated(self, now: datetime) -> bool:
+        """Whether the planned reheat has already run since the last morning at 07:00."""
+        from ..timeutils import LONDON
+
+        if self.dhw_done_at is None:
+            return False
+        local = now.astimezone(LONDON)
+        since = local.replace(hour=7, minute=0, second=0, microsecond=0)
+        if local < since:
+            since -= timedelta(days=1)
+        return self.dhw_done_at >= since
 
     @staticmethod
     def trial_day_is_baseline(now: datetime) -> bool:
@@ -407,8 +435,12 @@ class Controller:
             target = round(current + self.settings.control_dhw_boost_c, 1)
             await self._send(entity, target, [live, current], now)
             self.dhw_baseline_c, self.dhw_holding, self.dhw_last_change_at = current, True, now
+            self.dhw_started_at = now
+            self._save()
             self._log(s, now, ControlDecision(True, "holding", f"raised hot water target on {entity} to {target} °C for the planned reheat (was {current} °C)", target_c=target, previous_c=current, mode="heat_hot_water"), entity)
         elif not wanted and self.dhw_holding:
+            if self.dhw_started_at is None or now - self.dhw_started_at >= timedelta(minutes=25):
+                self.dhw_done_at = self.dhw_started_at or now  # by its start: one that ends just after 07:00 belongs to the night before
             await self._dhw_release(s, now, "planned reheat finished")
 
     async def _dhw_release(self, s, now: datetime, reason: str) -> None:
@@ -419,8 +451,10 @@ class Controller:
             await self._send(entity, self.dhw_baseline_c, [self.dhw_baseline_c + self.settings.control_dhw_boost_c], now)
             self._log(s, now, ControlDecision(True, "released", f"{reason}; hot water target restored to {self.dhw_baseline_c} °C", target_c=self.dhw_baseline_c), entity)
         except Exception as exc:  # noqa: BLE001
-            self._log(s, now, ControlDecision(False, "failed", f"{reason}; restoring hot water target failed: {exc}"), entity)
+            self._log(s, now, ControlDecision(False, "failed", f"{reason}; restoring hot water target failed, will try again: {exc}"), entity)
+            return  # still holding, so the next cycle tries again
         self.dhw_holding, self.dhw_baseline_c, self.dhw_last_change_at = False, None, now
+        self._save()
 
     # ------------------------------------------------------------------ helpers
     async def _release_if_holding(self, s, now: datetime, reason: str, waiting_for: str | None = None) -> ControlDecision:

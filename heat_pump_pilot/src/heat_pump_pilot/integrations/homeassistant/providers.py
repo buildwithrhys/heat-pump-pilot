@@ -344,6 +344,19 @@ class HATelemetryProvider:
         stamps = [t for t in (st.last_updated, st.last_reported) if t is not None]
         return max(stamps) if stamps else None
 
+    def source_seen_at(self, entity_id: str | None) -> datetime | None:
+        """When the integration behind this entity last wrote anything. Home Assistant gives a steady reading no new
+        time, so a room that holds its temperature is told from a dead sensor by its neighbours still changing."""
+        entity_id = (entity_id or "").split("#", 1)[0]
+        known, live = getattr(self, "last_states", None) or {}, getattr(self, "live_states", None) or {}
+        platform = getattr(known.get(entity_id), "platform", None)
+        gone = (None, "unknown", "unavailable")
+        if not platform or getattr(live.get(entity_id), "state", None) in gone:
+            return None
+        mine = [live[eid] for eid, st in known.items() if getattr(st, "platform", None) == platform and eid in live]
+        stamps = [t for t in (self.seen_at(st) for st in mine if st.state not in gone) if t is not None]
+        return max(stamps) if stamps else None
+
     def integration_active(self, platform: str | None, now: datetime) -> bool | None:
         """Whether any entity of this integration was written in the last two hours. ``None`` when unknown."""
         if not platform or not hasattr(self, "last_states") or not getattr(self, "live_states", None):

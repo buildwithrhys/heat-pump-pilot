@@ -41,6 +41,7 @@ T_GRID_STEP = 0.1
 MAX_BELOW_C = 0.5  # never plan to be cooler than the house left alone by more than this
 MAX_FLOW_C = 45.0  # never raise the curve to water hotter than this
 MIN_SAVING_P = 5.0  # below this over the whole plan, leave the heating alone
+DHW_REHEAT_DROP_C = 8.0  # a tank this far below its target after the night's reheat may be heated again
 STAY_P = 1.0  # do not change from one setting to another for less than this in all, while the price stays the same
 STAY_NOW_P = 0.2
 SAME_PRICE_P = 0.5
@@ -75,6 +76,7 @@ class MPCInputs:
     base_curve: float | None = None  # the home's own curve
     curves: list[float] = field(default_factory=list)  # settings the controller may choose, own curve left out
     max_output_kw: float | None = None  # most the heat pump can give on a raised curve
+    dhw_reheated: bool = False  # the planned reheat before the coming morning has already run
     last_choice: tuple[str, float | None] | None = None  # what is set now, so near-equal plans do not flick between settings
     storage_learned: bool = True  # False when capacity_kwh_per_k is a typical value, not learned from this house
 
@@ -243,6 +245,8 @@ def schedule_hot_water(inp: MPCInputs, now: datetime, elec_by_slot: dict[int, fl
     if inp.dhw_setpoint_c is None:
         return []
     tank = inp.dhw_tank_c if inp.dhw_tank_c is not None else inp.dhw_setpoint_c - 10.0
+    if inp.dhw_reheated and tank > inp.dhw_setpoint_c - DHW_REHEAT_DROP_C:
+        return []  # done for this night; planning it again each half hour would only switch the target up and down
     need_kwh = max(0.0, inp.dhw_setpoint_c - tank) * DHW_TANK_KWH_PER_K + DHW_DAILY_DRAW_KWH
     if need_kwh <= 0.3:
         return []

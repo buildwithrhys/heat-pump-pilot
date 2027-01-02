@@ -3,6 +3,9 @@
 ## 0.12.1
 
 - **Fixed: your thermostat could be left at the wrong temperature.** If Home Assistant took a few minutes to show a change Heat Pump Pilot had made, it mistook the old reading for someone changing the thermostat by hand, stood back, and left its own raised or lowered target in place. The same could happen to the hot water target. **If you use control, check that your thermostat and hot water are set where you want them after updating.**
+- **Fixed: control stopped when the room temperature held steady.** Home Assistant gives an unchanged reading no new time, so a room that stayed at 20.2 °C for half an hour looked like a broken sensor and Heat Pump Pilot stood back. It now checks whether the heat pump integration is still sending other readings. If everything from it stops for 30 minutes, control still stands back.
+- **Fixed: the hot water target went up and down all night.** After finishing a reheat it planned another, so the target could change every hour and heat water you did not need. It now reheats once for the morning, and again only if the cylinder drops 8 °C below its target.
+- **Your hot water target survives a restart or power cut** in the middle of a reheat, and if putting it back fails, it tries again.
 
 ## 0.12.0
 

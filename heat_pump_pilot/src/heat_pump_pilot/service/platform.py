@@ -1685,6 +1685,8 @@ class Platform:
                             "Exit fees, eligibility (EV, smart meter) and export rates are not included."]}
 
     # ------------------------------------------------------------------ control
+    STEADY_ROOM_FOR = timedelta(hours=6)  # longest a room may plausibly hold one reading while its integration is alive
+
     async def _control_step(self, s):
         now = self.clock.now()
         plan = self.shadow_plan(s, now)
@@ -1692,6 +1694,10 @@ class Platform:
         r = latest.get(Signal.INDOOR_TEMPERATURE.value)
         indoor = r.value if r else None
         age = (now - as_utc(r.ts)) if r else None
+        if r and timedelta(minutes=30) < age < self.STEADY_ROOM_FOR and hasattr(self.telemetry, "source_seen_at"):
+            seen = self.telemetry.source_seen_at(r.source_ref)
+            if seen is not None:
+                age = min(age, now - as_utc(seen))
         est = self.thermal_estimate(s, now=now)
         conf = est.get("confidence") if est.get("status") == "ok" else None
         return await self.controller.step(s, now, plan, indoor, age, conf)
@@ -1798,7 +1804,9 @@ class Platform:
                         t_out=[t_out_at(sp.start) for sp in priced], ua_w_per_k=est["heat_loss_w_per_k"],
                         capacity_kwh_per_k=est["capacity_kwh_per_k"] or 5.0, storage_learned=bool(est["capacity_kwh_per_k"]), internal_gain_kw=est["internal_gain_kw"] or 0.0,
                         cop_fn=cop_model.cop_at, hp_capacity_kw=hp["capacity_kw"], t_in0=t_in0, setpoint_c=setpoint,
-                        tolerance_c=tolerance, dhw_tank_c=value(Signal.DHW_TANK_TEMPERATURE), dhw_setpoint_c=value(Signal.DHW_SETPOINT),
+                        tolerance_c=tolerance, dhw_tank_c=value(Signal.DHW_TANK_TEMPERATURE),
+                        dhw_setpoint_c=self.controller.own_dhw_setpoint(value(Signal.DHW_SETPOINT), now) if self.controller is not None else value(Signal.DHW_SETPOINT),
+                        dhw_reheated=self.controller is not None and self.controller.dhw_reheated(now),
                         offset_c=self.controller.offset_for("boost") if self.controller is not None else self.settings.control_max_offset_c,
                         radiators=radiators, base_curve=curve["own"] if curve else None, curves=curve["options"] if curve else [],
                         last_choice=self.controller.last_choice(curve["own"] if curve else None) if self.controller is not None and same_price else None,
